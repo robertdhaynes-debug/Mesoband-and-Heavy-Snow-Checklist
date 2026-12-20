@@ -11,9 +11,6 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
-import streamlit as st
-import streamlit.components.v1 as components
-import sounderpy as spy
 from metpy.calc import most_unstable_cape_cin, precipitable_water, wet_bulb_temperature
 from metpy.interpolate import log_interpolate_1d
 from metpy.units import units
@@ -74,6 +71,10 @@ def _magnitude(data: Any, unit: str | None = None) -> np.ndarray:
     return np.asarray(quantity.magnitude, dtype=float).reshape(-1)
 
 
+def _scalar(data: Any) -> float:
+    return float(np.asarray(data).squeeze())
+
+
 def _finite_mean(values: np.ndarray) -> float:
     finite = values[np.isfinite(values)]
     return float(np.mean(finite)) if finite.size else float("nan")
@@ -94,8 +95,9 @@ def _isotherm_height_ft(temperature: Any, height: Any, surface_height: Any, targ
     return float(np.round(max(crossings))) if crossings else float("nan")
 
 
-def calculate_hourly_metrics(model: str, station: str, hour: int) -> dict[str, float]:
-    profile = spy.get_bufkit_data(model, station, hour)
+def calculate_hourly_metrics(
+    profile: dict[str, Any], model: str, station: str, hour: int
+) -> dict[str, float]:
     required = {"p", "z", "T", "Td", "u", "v"}
     missing = required.difference(profile)
     if missing:
@@ -144,6 +146,17 @@ def calculate_hourly_metrics(model: str, station: str, hour: int) -> dict[str, f
         dgz_omega = _finite_mean(_magnitude(omega_data)[dgz_mask])
 
     def at_pressure(target_hpa: float, data: Any) -> Any:
+        if target_hpa > np.max(pressure_hpa) or target_hpa < np.min(pressure_hpa):
+            if target_hpa == 1000 and target_hpa > np.max(pressure_hpa):
+                pressure_values = _magnitude(pressure, "hPa")
+                data_values = _magnitude(data)
+                pressure_values = pressure_values[:2]
+                data_values = data_values[:2]
+                fraction = (
+                    np.log(target_hpa) - np.log(pressure_values[0])
+                ) / (np.log(pressure_values[1]) - np.log(pressure_values[0]))
+                return (data_values[0] + fraction * (data_values[1] - data_values[0])) * data.units
+            return units.Quantity(np.nan, data.units)
         return log_interpolate_1d(target_hpa * units.hPa, pressure, data)
 
     height_500 = at_pressure(500, height)
@@ -169,12 +182,12 @@ def calculate_hourly_metrics(model: str, station: str, hour: int) -> dict[str, f
         "Dendritic Growth Layer Depth (ft)": float(dgz_depth),
         "DGZ Layer Mean RH (%)": _finite_mean(rh[dgz_mask]),
         "DGZ Omega": dgz_omega,
-        "1000-500mb Thickness (dam)": float((height_500 - height_1000).to("decameter").magnitude),
+        "1000-500mb Thickness (dam)": _scalar((height_500 - height_1000).to("decameter").magnitude),
         "Layer Sfc to 500mb Mean RH (%)": _finite_mean(rh[pressure_hpa >= 500]),
-        "850mb Wind Speed (kts)": float(wind_850_speed),
-        "850mb Wind Direction (deg)": float(wind_850_direction),
-        "925mb Wind Speed (kts)": float(wind_925_speed),
-        "925mb Wind Direction (deg)": float(wind_925_direction),
+        "850mb Wind Speed (kts)": _scalar(wind_850_speed),
+        "850mb Wind Direction (deg)": _scalar(wind_850_direction),
+        "925mb Wind Speed (kts)": _scalar(wind_925_speed),
+        "925mb Wind Direction (deg)": _scalar(wind_925_direction),
         "MUCAPE (full profile) (J/kg)": float(cape_values[0]),
         "Precipitable Water (inches)": float(pwat[0]),
     }
@@ -323,6 +336,7 @@ def build_html_report(
     station: str,
     start_hour: int,
     end_hour: int,
+    init_time: datetime,
 ) -> str:
     generated = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     charts = "".join(
@@ -346,13 +360,17 @@ def build_html_report(
             for statement, _ in sides[side]
         )
         periods.append(
-            f'<section class="period"><h2>Forecast hour {result["hour"]}</h2>'
+            f'<section class="period"><h2>{html.escape(result["label"])}</h2>'
+            f'<p class="meta">Valid {html.escape(result["valid_start"])} through '
+            f'{html.escape(result["valid_end"])} · '
+            f'{len(result["forecast_hours"])} hourly samples</p>'
             f'<table><thead><tr><th>Threat</th><th>Assessment</th><th>Score</th></tr></thead><tbody>{rows}</tbody></table>'
             f'<details><summary>Supporting and opposing signals</summary><ul>{details or "<li>No checklist or sounding signals available.</li>"}</ul></details>'
             "</section>"
         )
     metadata = (
         f"Model: {html.escape(model)} · Station: {html.escape(station)} · "
+        f"Initialization: {init_time:%Y-%m-%d %HZ} · "
         f"Forecast hours: {start_hour}–{end_hour} · Generated: {generated}"
     )
     return f"""<!doctype html>
@@ -370,83 +388,3 @@ th,td{{padding:.5rem;text-align:left;border-bottom:1px solid #e4eaee}}th{{backgr
 <p class="notice">Decision-support guidance only. Review the underlying forecast, observations, and checklist evidence before operational use.</p></header>
 {''.join(periods)}<h2>Threat score charts</h2><div class="charts">{charts}</div>
 </main></body></html>"""
-
-
-st.set_page_config(page_title="Mesoband Snowfall Checklist", layout="wide")
-st.title("Mesoband Snowfall Checklist")
-st.caption("Complete the checklist, retrieve BUFKIT soundings, then review and download a standalone HTML threat profile.")
-
-checklist_tab, sounding_tab, outcome_tab = st.tabs(
-    ["1 · Checklist", "2 · Model & sounding", "3 · Threat profile"]
-)
-
-with checklist_tab:
-    st.subheader("Forecaster checklist")
-    st.write("Choose Yes, No, or Not assessed. Checklist answers apply across the selected forecast-hour range.")
-    answer_values = {}
-    for index, question in enumerate(CHECKLIST_QUESTIONS):
-        answer_values[question] = st.radio(
-            question,
-            ["Not assessed", "Yes", "No"],
-            horizontal=True,
-            key=f"checklist_{index}",
-        )
-    st.session_state["checklist_answers"] = answer_values
-
-with sounding_tab:
-    st.subheader("Model and sounding selection")
-    with st.form("sounding_form"):
-        model = st.selectbox("Model", ["GFS", "RAP", "HRRR", "RRFS"])
-        station = st.text_input("BUFKIT station ID", value="KBTV").strip().upper()
-        start_hour, end_hour = st.columns(2)
-        start = start_hour.number_input("First forecast hour", min_value=0, max_value=120, value=0, step=1)
-        end = end_hour.number_input("Last forecast hour", min_value=0, max_value=120, value=18, step=1)
-        run_analysis = st.form_submit_button("Retrieve soundings and build profile", type="primary")
-
-    if run_analysis:
-        if not station:
-            st.error("Enter a BUFKIT station ID.")
-        elif end < start:
-            st.error("The last forecast hour must be greater than or equal to the first.")
-        elif end - start > 48:
-            st.error("Select a forecast window of 49 hours or fewer to limit retrieval time.")
-        else:
-            progress = st.progress(0, text="Retrieving BUFKIT soundings…")
-            results = []
-            try:
-                total = int(end - start + 1)
-                for index, hour in enumerate(range(int(start), int(end) + 1), start=1):
-                    metrics = calculate_hourly_metrics(model, station, hour)
-                    analysis = analyze_hour(metrics, st.session_state.get("checklist_answers", {}))
-                    results.append({"hour": hour, "label": f"FH{hour:03d}", "analysis": analysis})
-                    progress.progress(index / total, text=f"Processed forecast hour {hour} of {int(end)}")
-                report_html = build_html_report(results, model, station, int(start), int(end))
-                st.session_state["profile_results"] = results
-                st.session_state["profile_html"] = report_html
-                st.session_state["profile_metadata"] = {
-                    "model": model,
-                    "station": station,
-                    "start": int(start),
-                    "end": int(end),
-                }
-                st.success("Profile generated. Open the Threat profile tab to review and download it.")
-            except Exception as error:
-                st.error(f"Could not generate the profile: {error}")
-                st.exception(error)
-            finally:
-                progress.empty()
-
-with outcome_tab:
-    st.subheader("Potential snowfall threats")
-    report_html = st.session_state.get("profile_html")
-    if report_html:
-        metadata = st.session_state["profile_metadata"]
-        st.download_button(
-            "Download standalone HTML profile",
-            data=report_html,
-            file_name=f"Mesoband_Analysis_{metadata['model']}_{metadata['station']}_{metadata['start']}-{metadata['end']}.html",
-            mime="text/html",
-        )
-        components.html(report_html, height=1000, scrolling=True)
-    else:
-        st.info("Complete the checklist, select a model/station, and generate a profile to see the outcome here.")

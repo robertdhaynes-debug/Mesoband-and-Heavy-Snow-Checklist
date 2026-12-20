@@ -1,5 +1,7 @@
+fastapi
+herbie-data
 matplotlib
 metpy
 numpy
-sounderpy
-streamlit
+requests
+uvicorn

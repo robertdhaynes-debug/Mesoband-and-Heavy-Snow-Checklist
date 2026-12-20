@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesoband Snowfall Checklist</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      color: #1c2b36;
+      background: #f4f7f9;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1100px; margin: auto; padding: 1.5rem; }
+    h1, h2 { color: #16465a; }
+    .panel, .period { background: white; border: 1px solid #dce5eb; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
+    .tabs { display: flex; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid #cbd7de; }
+    .tabs button { border: 0; border-radius: 6px 6px 0 0; padding: .7rem 1rem; background: #e6eef2; color: #16465a; cursor: pointer; font: inherit; }
+    .tabs button[aria-selected="true"] { background: #16465a; color: white; }
+    .tab-panel[hidden] { display: none; }
+    label { display: block; font-weight: 600; margin: .8rem 0 .25rem; }
+    select, button.action, a.action { font: inherit; padding: .55rem .7rem; border: 1px solid #b8c8d1; border-radius: 5px; }
+    select { width: 100%; background: white; }
+    button.action, a.action { display: inline-block; margin: .75rem .5rem .25rem 0; background: #176b87; color: white; border: 0; text-decoration: none; cursor: pointer; }
+    button:disabled { opacity: .55; cursor: wait; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .5rem 1rem; }
+    .status { min-height: 1.5rem; color: #405967; }
+    .notice { background: #fff7e6; border-left: 4px solid #d99a25; padding: .8rem 1rem; }
+    .question { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); align-items: center; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid #edf1f3; }
+    .question label { font-weight: 400; margin: 0; }
+    .threat-list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
+    .threat-list li { background: #edf4f7; border-radius: 5px; padding: .4rem .65rem; }
+    iframe { width: 100%; min-height: 850px; border: 1px solid #dce5eb; border-radius: 8px; background: white; }
+    @media (max-width: 600px) {
+      main { padding: .75rem; }
+      .question { grid-template-columns: 1fr; gap: .3rem; }
+      iframe { min-height: 650px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Mesoband Snowfall Checklist</h1>
+      <p class="notice">Select an operational model cycle and station, answer the checklist for each UTC period, and generate a downloadable threat profile. Results are decision support, not a forecast or warning.</p>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Analysis workflow">
+      <button id="model-tab" role="tab" aria-selected="true" aria-controls="model-panel">Model &amp; sounding</button>
+      <button id="checklist-tab" role="tab" aria-selected="false" aria-controls="checklist-panel">Checklist</button>
+      <button id="results-tab" role="tab" aria-selected="false" aria-controls="results-panel">Threat profile</button>
+    </nav>
+
+    <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab">
+      <h2>Select a model run</h2>
+      <div class="fields">
+        <div><label for="model">Model</label><select id="model"></select></div>
+        <div><label for="cycle">Initialization cycle (UTC)</label><select id="cycle"></select></div>
+        <div><label for="station">Forecast location</label><select id="station"></select></div>
+      </div>
+      <button id="preview-button" class="action" type="button">Find latest complete run</button>
+      <p id="preview-status" class="status" role="status"></p>
+      <div id="run-summary" hidden></div>
+      <button id="generate-button" class="action" type="button" disabled>Generate threat profile</button>
+    </section>
+
+    <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab" hidden>
+      <h2>Checklist by UTC period</h2>
+      <p>Each period has its own answers. A partial first or final period is labeled.</p>
+      <div id="checklist-content" class="status">Find a complete model run first.</div>
+    </section>
+
+    <section id="results-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="results-tab" hidden>
+      <h2>Threat profile</h2>
+      <p id="job-status" class="status" role="status">Generate a profile to see the results here.</p>
+      <div id="result-summary"></div>
+      <a id="download-link" class="action" hidden>Download standalone HTML profile</a>
+      <iframe id="report-frame" title="Generated snowfall threat profile" hidden></iframe>
+    </section>
+  </main>
+  <script>
+    const modelSelect = document.querySelector("#model");
+    const cycleSelect = document.querySelector("#cycle");
+    const stationSelect = document.querySelector("#station");
+    const previewStatus = document.querySelector("#preview-status");
+    const runSummary = document.querySelector("#run-summary");
+    const checklistContent = document.querySelector("#checklist-content");
+    const generateButton = document.querySelector("#generate-button");
+    const jobStatus = document.querySelector("#job-status");
+    const resultSummary = document.querySelector("#result-summary");
+    const downloadLink = document.querySelector("#download-link");
+    const reportFrame = document.querySelector("#report-frame");
+    let options;
+    let preview;
+    let activeJob = false;
+
+    document.querySelectorAll('[role="tab"]').forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll('[role="tab"]').forEach((item) => {
+          const selected = item === tab;
+          item.setAttribute("aria-selected", String(selected));
+          document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
+        });
+      });
+    });
+
+    function fillSelect(select, values, labelForValue = (value) => value) {
+      select.replaceChildren();
+      values.forEach((value) => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = labelForValue(value);
+        select.append(option);
+      });
+    }
+
+    function updateCycles() {
+      const cycles = options.models[modelSelect.value].cycles;
+      fillSelect(cycleSelect, cycles, (hour) => `${String(hour).padStart(2, "0")}Z`);
+      invalidatePreview();
+    }
+
+    function invalidatePreview() {
+      preview = undefined;
+      runSummary.hidden = true;
+      checklistContent.textContent = "Find a complete model run first.";
+      generateButton.disabled = true;
+    }
+
+    function renderChecklist(periods) {
+      checklistContent.replaceChildren();
+      periods.forEach((period) => {
+        const section = document.createElement("section");
+        section.className = "period";
+        const heading = document.createElement("h3");
+        heading.textContent = period.label;
+        section.append(heading);
+        options.questions.forEach((question, index) => {
+          const row = document.createElement("div");
+          row.className = "question";
+          const label = document.createElement("label");
+          const select = document.createElement("select");
+          const id = `answer-${period.key}-${index}`;
+          label.htmlFor = id;
+          label.textContent = question;
+          select.id = id;
+          select.dataset.question = question;
+          fillSelect(select, options.answer_options);
+          row.append(label, select);
+          section.append(row);
+        });
+        checklistContent.append(section);
+      });
+    }
+
+    function collectAnswers() {
+      const answers = {};
+      checklistContent.querySelectorAll(".period").forEach((section, index) => {
+        const key = preview.periods[index].key;
+        answers[key] = {};
+        section.querySelectorAll("select").forEach((select) => {
+          answers[key][select.dataset.question] = select.value;
+        });
+      });
+      return answers;
+    }
+
+    function showJobSummary(status) {
+      resultSummary.replaceChildren();
+      (status.period_summaries || []).forEach((period) => {
+        const section = document.createElement("section");
+        section.className = "period";
+        const heading = document.createElement("h3");
+        heading.textContent = period.label;
+        const list = document.createElement("ul");
+        list.className = "threat-list";
+        period.top_threats.forEach((threat) => {
+          const item = document.createElement("li");
+          item.textContent = `${threat.category}: ${threat.score.toFixed(2)}`;
+          list.append(item);
+        });
+        section.append(heading, list);
+        resultSummary.append(section);
+      });
+    }
+
+    async function readJson(response) {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || "The server request failed.");
+      return data;
+    }
+
+    async function pollJob(jobId) {
+      try {
+        const status = await readJson(await fetch(`/api/jobs/${jobId}`));
+        jobStatus.textContent = `${status.message} ${status.progress}%`;
+        showJobSummary(status);
+        if (status.status === "complete") {
+          activeJob = false;
+          downloadLink.href = status.download_url;
+          downloadLink.download = "";
+          downloadLink.hidden = false;
+          reportFrame.src = status.report_url;
+          reportFrame.hidden = false;
+          generateButton.disabled = false;
+          return;
+        }
+        if (status.status === "failed") {
+          activeJob = false;
+          jobStatus.textContent = `Analysis failed: ${status.error || status.message}`;
+          generateButton.disabled = false;
+          return;
+        }
+        window.setTimeout(() => pollJob(jobId), 1500);
+      } catch (error) {
+        activeJob = false;
+        generateButton.disabled = false;
+        jobStatus.textContent = `Unable to retrieve analysis status: ${error.message}`;
+      }
+    }
+
+    modelSelect.addEventListener("change", updateCycles);
+    cycleSelect.addEventListener("change", invalidatePreview);
+    document.querySelector("#preview-button").addEventListener("click", async () => {
+      invalidatePreview();
+      previewStatus.textContent = "Checking model availability…";
+      try {
+        const query = new URLSearchParams({model: modelSelect.value, cycle: cycleSelect.value});
+        preview = await readJson(await fetch(`/api/preview?${query}`));
+        const fallbackNotice = preview.fell_back
+          ? ` Requested ${preview.requested_init_time}; using the preceding complete cycle.`
+          : "";
+        runSummary.textContent =
+          `${preview.model} initialized ${preview.init_time}, available through forecast hour ${preview.max_hour}.${fallbackNotice}`;
+        runSummary.hidden = false;
+        renderChecklist(preview.periods);
+        generateButton.disabled = false;
+        previewStatus.textContent = `${preview.periods.length} UTC periods are ready for checklist answers.`;
+      } catch (error) {
+        preview = undefined;
+        previewStatus.textContent = `Unable to find a complete run: ${error.message}`;
+      }
+    });
+
+    generateButton.addEventListener("click", async () => {
+      if (!preview || activeJob) return;
+      activeJob = true;
+      generateButton.disabled = true;
+      downloadLink.hidden = true;
+      reportFrame.hidden = true;
+      reportFrame.removeAttribute("src");
+      resultSummary.replaceChildren();
+      jobStatus.textContent = "Submitting analysis…";
+      document.querySelector("#results-tab").click();
+      try {
+        const response = await fetch("/api/jobs", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            model: modelSelect.value,
+            cycle: Number(cycleSelect.value),
+            station: stationSelect.value,
+            answers: collectAnswers(),
+          }),
+        });
+        const job = await readJson(response);
+        pollJob(job.job_id);
+      } catch (error) {
+        activeJob = false;
+        generateButton.disabled = false;
+        jobStatus.textContent = `Unable to start analysis: ${error.message}`;
+      }
+    });
+
+    async function initialize() {
+      try {
+        options = await readJson(await fetch("/api/options"));
+        fillSelect(modelSelect, Object.keys(options.models));
+        fillSelect(stationSelect, options.stations);
+        updateCycles();
+      } catch (error) {
+        previewStatus.textContent = `Unable to load model options: ${error.message}`;
+        document.querySelector("#preview-button").disabled = true;
+      }
+    }
+    initialize();
+  </script>
+</body>
+</html>

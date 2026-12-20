@@ -1,0 +1,144 @@
+from datetime import datetime
+from unittest.mock import patch
+
+import numpy as np
+
+from analysis import CATEGORIES, build_html_report, calculate_hourly_metrics
+from metpy.units import units
+from model_data import ModelRun, build_synoptic_periods, resolve_latest_run
+from server import (
+    _aggregate_period_metrics,
+    _jobs,
+    _jobs_lock,
+    _run_analysis,
+    job_status,
+)
+
+
+def test_rap_periods_start_with_partial_three_hour_window() -> None:
+    periods = build_synoptic_periods(datetime(2026, 12, 19, 3), 51)
+
+    assert periods[0]["label"].startswith("2026-12-19 03Z–06Z")
+    assert periods[0]["forecast_hours"] == [0, 1, 2]
+    assert periods[1]["label"].startswith("2026-12-19 06Z–12Z")
+    assert periods[1]["forecast_hours"] == [3, 4, 5, 6, 7, 8]
+    assert periods[-1]["partial"] is True
+    assert periods[-1]["forecast_hours"] == [51]
+
+
+def test_run_fallback_detects_previous_eligible_cycle() -> None:
+    requested = datetime(2026, 12, 19, 3)
+    previous = datetime(2026, 12, 18, 21)
+
+    def available(_model: str, candidate: datetime) -> bool:
+        return candidate == previous
+
+    with patch("model_data.run_has_final_hour", side_effect=available):
+        run = resolve_latest_run(
+            "RAP",
+            3,
+            now=datetime(2026, 12, 19, 4),
+            max_lookback_hours=12,
+        )
+
+    assert run.init_time == previous
+    assert run.requested_init_time == requested
+    assert run.fell_back is True
+
+
+def test_metric_interpolation_handles_surface_pressure_below_1000_hpa() -> None:
+    profile = {
+        "p": np.array([990, 925, 850, 700, 500, 300, 200]) * units.hPa,
+        "z": np.array([100, 800, 1500, 3000, 5500, 9000, 12000]) * units.meter,
+        "T": np.array([274, 270, 265, 255, 240, 225, 215]) * units.kelvin,
+        "Td": np.array([272, 268, 263, 253, 238, 223, 213]) * units.kelvin,
+        "u": np.full(7, 10) * units("m/s"),
+        "v": np.full(7, 5) * units("m/s"),
+        "omega": np.full(7, -0.5) * units("Pa/s"),
+    }
+
+    metrics = calculate_hourly_metrics(profile, "RAP", "KBTV", 0)
+
+    assert np.isfinite(metrics["1000-500mb Thickness (dam)"])
+    assert np.isfinite(metrics["850mb Wind Speed (kts)"])
+
+
+def test_period_wind_direction_uses_vector_average() -> None:
+    metrics = _aggregate_period_metrics(
+        [
+            {
+                "850mb Wind Speed (kts)": 20,
+                "850mb Wind Direction (deg)": 350,
+                "925mb Wind Speed (kts)": 15,
+                "925mb Wind Direction (deg)": 350,
+            },
+            {
+                "850mb Wind Speed (kts)": 20,
+                "850mb Wind Direction (deg)": 10,
+                "925mb Wind Speed (kts)": 15,
+                "925mb Wind Direction (deg)": 10,
+            },
+        ]
+    )
+
+    direction = metrics["850mb Wind Direction (deg)"]
+    assert min(direction, 360 - direction) < 1e-8
+    assert metrics["850mb Wind Speed (kts)"] > 19
+
+
+def test_html_report_contains_periods_and_embedded_charts() -> None:
+    analysis = {
+        "scores": {category: 0.25 for category in CATEGORIES},
+        "findings": {category: {"pros": [], "cons": []} for category in CATEGORIES},
+    }
+    results = [
+        {
+            "label": "2026-12-19 03Z–06Z (3/6 hourly samples)",
+            "valid_start": "2026-12-19T03:00Z",
+            "valid_end": "2026-12-19T05:00Z",
+            "forecast_hours": [0, 1, 2],
+            "analysis": analysis,
+        }
+    ]
+
+    report = build_html_report(
+        results, "RAP", "KBTV", 0, 51, datetime(2026, 12, 19, 3)
+    )
+
+    assert "2026-12-19 03Z" in report
+    assert "<svg" in report
+    assert "Initialization: 2026-12-19 03Z" in report
+
+
+def test_background_job_completes_and_exposes_report() -> None:
+    job_id = "workflow-test"
+    init_time = datetime(2026, 12, 19, 0)
+    run = ModelRun("HRRR", 0, init_time, init_time, 0)
+    metrics = {
+        "Surface Temperature (degF)": 30,
+        "Surface Wet-Bulb (degF)": 29,
+        "DGZ Layer Mean RH (%)": 95,
+        "DGZ Omega": -3,
+        "Dendritic Growth Layer Depth (ft)": 3000,
+        "1000-500mb Thickness (dam)": 530,
+        "850mb Wind Speed (kts)": 20,
+        "850mb Wind Direction (deg)": 300,
+        "925mb Wind Speed (kts)": 15,
+        "925mb Wind Direction (deg)": 300,
+        "MUCAPE (full profile) (J/kg)": 0,
+    }
+
+    with _jobs_lock:
+        _jobs[job_id] = {"status": "queued"}
+    with (
+        patch("server.fetch_sounding_profile", return_value={}),
+        patch("server.calculate_hourly_metrics", return_value=metrics),
+    ):
+        _run_analysis(job_id, "HRRR", "KBTV", run, {})
+
+    status = job_status(job_id)
+    assert status["status"] == "complete"
+    assert status["report_url"] == f"/api/jobs/{job_id}/report"
+    assert status["period_summaries"][0]["top_threats"]
+    with _jobs_lock:
+        del _jobs[job_id]
