@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: mesoband-snowfall-checklist
+    runtime: docker
+    plan: free
+    region: ohio
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: uvicorn server:app --host 0.0.0.0 --port 10000 --workers 1
+    healthCheckPath: /api/options
+    autoDeploy: true

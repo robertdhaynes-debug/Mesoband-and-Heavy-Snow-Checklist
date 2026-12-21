@@ -32,16 +32,15 @@ The RAP extended cycle starts with a partial UTC period (for example 03–06Z), 
 
 ## Share the website
 
-The HTML frontend is served by the Python backend; a static HTML file alone cannot retrieve model data or run the analysis. To expose the live app publicly, deploy the included Docker image to a container host with outbound internet access:
+The HTML frontend must be served by the Python backend; a static GitHub Pages copy cannot retrieve model data or run the analysis. This repository includes a Render Blueprint in `render.yaml`:
 
-```sh
-docker build -t mesoband-checklist .
-docker run --rm -p 8000:8000 mesoband-checklist
-```
+1. In Render, create a new Blueprint and connect this repository.
+2. Deploy the `mesoband-snowfall-checklist` web service described by `render.yaml`.
+3. Open the service's `onrender.com` URL. Use that URL for the app instead of the GitHub Pages URL.
 
-Put the container behind a TLS-enabled reverse proxy or the hosting provider's HTTPS ingress. The app allows one forecast analysis at a time and retains at most ten completed reports for up to one hour, in process memory; reports and jobs are lost on restart. It has no user accounts or persistent storage, so configure request-rate limits at the public ingress and keep one application worker. A persistent volume mounted at `/app/.cache/herbie` can preserve downloaded model files between restarts. The generated standalone HTML report embeds its charts and a CSV of hourly and period metrics, and can be shared or opened without the website.
+The Blueprint uses Render's free web-service plan, which may spin down when idle; the first request after inactivity can take longer. The app allows one forecast analysis at a time and retains at most ten completed reports for up to one hour in process memory; reports and jobs are lost on restart. It has no user accounts or persistent storage. For frequent use, configure request-rate limits and a persistent volume mounted at `/app/.cache/herbie` to preserve downloaded model files. The generated standalone HTML report embeds its charts and a CSV of hourly and period metrics, and can be shared or opened without the website.
 
-No cloud host is selected or configured by this repository, and the app has not been deployed publicly. Test the Docker image and ingress limits in the intended hosting environment before sharing the service.
+The Render Blueprint configures deployment but does not deploy the service automatically; you must create it in your Render account. The GitHub Pages site remains static and cannot proxy requests to the backend.
 
 ## Analysis and data limitations
 

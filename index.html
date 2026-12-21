@@ -57,7 +57,7 @@
     <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab">
       <h2>Checklist by UTC period</h2>
       <p>Each period has its own answers. Check a box to mark its statement true; leave it unchecked to mark it false. These true/false answers contribute to the threat scores.</p>
-      <div id="checklist-content" class="status">Select a model run in the Model &amp; sounding tab to load its UTC periods.</div>
+      <div id="checklist-content" class="status" role="status" aria-live="polite">Select a model run in the Model &amp; sounding tab to load its UTC periods.</div>
     </section>
 
     <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
@@ -282,7 +282,12 @@
         fillSelect(stationSelect, options.stations);
         updateCycles();
       } catch (error) {
-        previewStatus.textContent = `Unable to load model options: ${error.message}`;
+        const message = `Unable to load model options: ${error.message}. This app requires its Python backend; open the Render service URL rather than the GitHub Pages URL.`;
+        previewStatus.textContent = message;
+        checklistContent.textContent = message;
+        modelSelect.disabled = true;
+        cycleSelect.disabled = true;
+        stationSelect.disabled = true;
         document.querySelector("#preview-button").disabled = true;
       }
     }
