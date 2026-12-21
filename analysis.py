@@ -471,7 +471,7 @@ def _add_finding(
 
 def analyze_hour(
     metrics: dict[str, float],
-    answers: dict[str, str],
+    answers: dict[str, bool],
     environmental: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     metrics = dict(metrics)
@@ -813,14 +813,13 @@ def analyze_hour(
             _add_finding(findings, ["Lake Effect Snow"], "cons", f"Lake-to-850-mb temperature difference is only {lake_delta:.1f}°C", 2)
 
     for question, answer in answers.items():
-        if answer == "Not assessed":
-            continue
-        side = "pros" if answer == "Yes" else "cons"
+        side = "pros" if answer else "cons"
+        answer_text = "true" if answer else "false"
         _add_finding(
             findings,
             CHECKLIST_QUESTIONS[question],
             side,
-            f"Checklist: {question} — {answer.lower()}",
+            f"Checklist: {question} — {answer_text}",
         )
 
     scores = {}

@@ -4,11 +4,14 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from environmental_data import _fetch_lake_ontario
 from analysis import (
     CATEGORIES,
+    CHECKLIST_QUESTIONS,
     METRIC_GROUPS,
+    analyze_hour,
     build_html_report,
     calculate_hourly_metrics,
 )
@@ -99,6 +102,56 @@ def test_surface_and_height_change_metrics_use_previous_forecast_hour() -> None:
     assert current["Surface Temp Change (degF)"] == 0
     assert current["Surface Pressure Change (mb)"] == 0
     assert current["700mb Height Change (ft)"] == 0
+
+
+def test_checklist_booleans_are_scored_as_true_and_false() -> None:
+    profile = {
+        "p": np.array([990, 925, 850, 700, 500, 300, 200]) * units.hPa,
+        "z": np.array([100, 800, 1500, 3000, 5500, 9000, 12000]) * units.meter,
+        "T": np.array([274, 270, 265, 255, 240, 225, 215]) * units.kelvin,
+        "Td": np.array([272, 268, 263, 253, 238, 223, 213]) * units.kelvin,
+        "u": np.full(7, 10) * units("m/s"),
+        "v": np.full(7, 5) * units("m/s"),
+        "omega": np.full(7, -0.5) * units("Pa/s"),
+    }
+    metrics = calculate_hourly_metrics(profile, "RAP", "KBTV", 0)
+    positive_question, negative_question = list(CHECKLIST_QUESTIONS)[:2]
+
+    analysis = analyze_hour(
+        metrics,
+        {positive_question: True, negative_question: False},
+    )
+
+    positive_findings = [
+        statement
+        for category in CHECKLIST_QUESTIONS[positive_question]
+        for statement, _ in analysis["findings"][category]["pros"]
+    ]
+    negative_findings = [
+        statement
+        for category in CHECKLIST_QUESTIONS[negative_question]
+        for statement, _ in analysis["findings"][category]["cons"]
+    ]
+    assert f"Checklist: {positive_question} — true" in positive_findings
+    assert f"Checklist: {negative_question} — false" in negative_findings
+
+
+def test_analysis_request_requires_boolean_checklist_values() -> None:
+    request = AnalysisRequest(
+        model="HRRR",
+        cycle=0,
+        station="KBTV",
+        answers={"period": {"question": True}},
+    )
+
+    assert request.answers["period"]["question"] is True
+    with pytest.raises(ValidationError):
+        AnalysisRequest(
+            model="HRRR",
+            cycle=0,
+            station="KBTV",
+            answers={"period": {"question": "Yes"}},
+        )
 
 
 def test_period_wind_direction_uses_vector_average() -> None:

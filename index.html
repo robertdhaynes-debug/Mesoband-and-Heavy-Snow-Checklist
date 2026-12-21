@@ -28,14 +28,15 @@
     .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .5rem 1rem; }
     .status { min-height: 1.5rem; color: #405967; }
     .notice { background: #fff7e6; border-left: 4px solid #d99a25; padding: .8rem 1rem; }
-    .question { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 200px); align-items: center; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid #edf1f3; }
+    .question { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: start; gap: .75rem; padding: .65rem 0; border-bottom: 1px solid #edf1f3; }
     .question label { font-weight: 400; margin: 0; }
+    .question input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: .15rem 0 0; accent-color: #176b87; }
     .threat-list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
     .threat-list li { background: #edf4f7; border-radius: 5px; padding: .4rem .65rem; }
     iframe { width: 100%; min-height: 850px; border: 1px solid #dce5eb; border-radius: 8px; background: white; }
     @media (max-width: 600px) {
       main { padding: .75rem; }
-      .question { grid-template-columns: 1fr; gap: .3rem; }
+      .question { grid-template-columns: 1.25rem minmax(0, 1fr); gap: .65rem; }
       iframe { min-height: 650px; }
     }
   </style>
@@ -44,16 +45,22 @@
   <main>
     <header>
       <h1>Mesoband Snowfall Checklist</h1>
-      <p class="notice">Select an operational model cycle and station, answer the checklist for each UTC period, and generate a downloadable threat profile. Results are decision support, not a forecast or warning.</p>
+      <p class="notice">Mark each statement true or false for each UTC period, select an operational model cycle and station, and generate a downloadable threat profile. Results are decision support, not a forecast or warning.</p>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Analysis workflow">
-      <button id="model-tab" role="tab" aria-selected="true" aria-controls="model-panel">Model &amp; sounding</button>
-      <button id="checklist-tab" role="tab" aria-selected="false" aria-controls="checklist-panel">Checklist</button>
+      <button id="checklist-tab" role="tab" aria-selected="true" aria-controls="checklist-panel">Checklist</button>
+      <button id="model-tab" role="tab" aria-selected="false" aria-controls="model-panel">Model &amp; sounding</button>
       <button id="results-tab" role="tab" aria-selected="false" aria-controls="results-panel">Threat profile</button>
     </nav>
 
-    <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab">
+    <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab">
+      <h2>Checklist by UTC period</h2>
+      <p>Each period has its own answers. Check a box to mark its statement true; leave it unchecked to mark it false. These true/false answers contribute to the threat scores.</p>
+      <div id="checklist-content" class="status">Select a model run in the Model &amp; sounding tab to load its UTC periods.</div>
+    </section>
+
+    <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
       <h2>Select a model run</h2>
       <div class="fields">
         <div><label for="model">Model</label><select id="model"></select></div>
@@ -64,12 +71,6 @@
       <p id="preview-status" class="status" role="status"></p>
       <div id="run-summary" hidden></div>
       <button id="generate-button" class="action" type="button" disabled>Generate threat profile</button>
-    </section>
-
-    <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab" hidden>
-      <h2>Checklist by UTC period</h2>
-      <p>Each period has its own answers. A partial first or final period is labeled.</p>
-      <div id="checklist-content" class="status">Find a complete model run first.</div>
     </section>
 
     <section id="results-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="results-tab" hidden>
@@ -125,7 +126,7 @@
     function invalidatePreview() {
       preview = undefined;
       runSummary.hidden = true;
-      checklistContent.textContent = "Find a complete model run first.";
+      checklistContent.textContent = "Select a model run in the Model & sounding tab to load its UTC periods.";
       generateButton.disabled = true;
     }
 
@@ -141,14 +142,14 @@
           const row = document.createElement("div");
           row.className = "question";
           const label = document.createElement("label");
-          const select = document.createElement("select");
+          const checkbox = document.createElement("input");
           const id = `answer-${period.key}-${index}`;
           label.htmlFor = id;
           label.textContent = question;
-          select.id = id;
-          select.dataset.question = question;
-          fillSelect(select, options.answer_options);
-          row.append(label, select);
+          checkbox.id = id;
+          checkbox.type = "checkbox";
+          checkbox.dataset.question = question;
+          row.append(checkbox, label);
           section.append(row);
         });
         checklistContent.append(section);
@@ -160,8 +161,8 @@
       checklistContent.querySelectorAll(".period").forEach((section, index) => {
         const key = preview.periods[index].key;
         answers[key] = {};
-        section.querySelectorAll("select").forEach((select) => {
-          answers[key][select.dataset.question] = select.value;
+        section.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
+          answers[key][checkbox.dataset.question] = checkbox.checked;
         });
       });
       return answers;

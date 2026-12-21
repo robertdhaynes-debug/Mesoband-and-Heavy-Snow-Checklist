@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
 
 from analysis import (
@@ -40,14 +40,13 @@ _jobs_lock = threading.Lock()
 _MAX_RETAINED_JOBS = 10
 _JOB_RETENTION_SECONDS = 3600
 _HTML_PATH = Path(__file__).resolve().with_name("index.html")
-_ANSWER_OPTIONS = {"Yes", "No", "Not assessed"}
 
 
 class AnalysisRequest(BaseModel):
     model: str
     cycle: int
     station: str
-    answers: dict[str, dict[str, str]] = Field(default_factory=dict)
+    answers: dict[str, dict[str, StrictBool]] = Field(default_factory=dict)
 
 
 def _update_job(job_id: str, **updates: Any) -> None:
@@ -150,7 +149,7 @@ def _run_analysis(
     model: str,
     station: str,
     run: Any,
-    answers: dict[str, dict[str, str]],
+    answers: dict[str, dict[str, bool]],
 ) -> None:
     try:
         periods = build_synoptic_periods(run.init_time, run.max_hour)
@@ -319,7 +318,6 @@ def options() -> dict[str, Any]:
         },
         "stations": sorted(STATIONS),
         "questions": list(CHECKLIST_QUESTIONS),
-        "answer_options": ["Not assessed", "No", "Yes"],
         "categories": CATEGORIES,
     }
 
@@ -370,13 +368,6 @@ def submit_job(request: AnalysisRequest) -> dict[str, str]:
                 status_code=422,
                 detail=f"Unknown checklist question: {sorted(unknown_questions)[0]}",
             )
-        invalid_answers = set(period_answers.values()).difference(_ANSWER_OPTIONS)
-        if invalid_answers:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Invalid checklist answer: {sorted(invalid_answers)[0]}",
-            )
-
     job_id = uuid.uuid4().hex
     with _jobs_lock:
         if any(

@@ -17,7 +17,7 @@ Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The browser interface lets 
 
 1. Select a model, an allowed initialization cycle, and a forecast location.
 2. Resolve the latest run with a complete final forecast hour. If the selected cycle is unavailable, the preceding eligible cycle is used and identified.
-3. Answer the checklist separately for each UTC period.
+3. Check each true statement in the first tab; unchecked statements are scored as false, separately for each UTC period.
 4. Start the sounding analysis in a background worker, review the results and charts, and download a standalone HTML profile.
 
 Available cycles and horizons:
