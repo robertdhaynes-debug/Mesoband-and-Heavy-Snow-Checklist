@@ -30,18 +30,21 @@ Available cycles and horizons:
 
 The RAP extended cycle starts with a partial UTC period (for example 03–06Z), followed by clock-aligned six-hour periods. HRRR and RRFS start on six-hour boundaries. Scalar period metrics are averaged from available hourly sounding samples; wind speed and direction are aggregated as wind vectors.
 
-## Share with coworkers
+## Share the website
 
-The HTML frontend is served by the Python backend; a static HTML file alone cannot retrieve AWS model data or run the analysis. To make the live app available to coworkers on the same trusted network, run:
+The HTML frontend is served by the Python backend; a static HTML file alone cannot retrieve model data or run the analysis. To expose the live app publicly, deploy the included Docker image to a container host with outbound internet access:
 
 ```sh
-uvicorn server:app --host 0.0.0.0 --port 8000
+docker build -t mesoband-checklist .
+docker run --rm -p 8000:8000 mesoband-checklist
 ```
 
-Share the host machine's reachable address at port `8000`. The host needs outbound internet access for model data, and coworkers need network access to the host. Keep this service on a trusted internal network: the current app has no user authentication, and job status/report data are held in memory and disappear when the service restarts. The downloaded standalone HTML profile can be shared separately and does not need the backend to view.
+Put the container behind a TLS-enabled reverse proxy or the hosting provider's HTTPS ingress. The app allows one forecast analysis at a time and retains at most ten completed reports for up to one hour, in process memory; reports and jobs are lost on restart. It has no user accounts or persistent storage, so configure request-rate limits at the public ingress and keep one application worker. A persistent volume mounted at `/app/.cache/herbie` can preserve downloaded model files between restarts. The generated standalone HTML report embeds its charts and a CSV of hourly and period metrics, and can be shared or opened without the website.
 
-## Analysis limitations
+No cloud host is selected or configured by this repository, and the app has not been deployed publicly. Test the Docker image and ingress limits in the intended hosting environment before sharing the service.
 
-The app currently uses the ported checklist associations and a focused subset of sounding thresholds from the original Colab workflow. Hourly sounding metrics are averaged within each UTC period before scoring; this is not yet numerically equivalent to all legacy six-hour maximum/average calculations. External HREF/SPT, Froude-number, lake-data, and other original workbook lookups are not included. Treat the results as decision support for forecaster review, not as an operational forecast.
+## Analysis and data limitations
 
-`mesobandsoundingcheck_test.py` is retained as the original Colab export and reference. It still includes notebook-specific code and Google Colab/Drive workflows; the browser app uses `analysis.py`, `model_data.py`, and `server.py`.
+The generated report includes the atmospheric sounding variables, the external Combined Greens Froude forecast, Lake Champlain water temperature, and a Lake Ontario GLSEA regional grid mean. The environmental observations may come from different valid times and model runs; their source and timestamps are displayed. Checklist associations and a focused set of sounding thresholds contribute to the threat scores, but scoring and six-hour aggregation are not a verbatim numerical reproduction of every legacy Colab/workbook rule. HREF/SPT integrations are not included. Treat results as decision support for forecaster review, not as an operational forecast.
+
+The original `mesobandsoundingcheck_test.py` notebook export is retained for reference and still contains its Google Colab/Drive workflows. The browser app does not use Google Drive or Sheets.

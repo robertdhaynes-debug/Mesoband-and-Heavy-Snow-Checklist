@@ -1,0 +1,9 @@
+.git
+.venv
+.cache
+.pytest_cache
+.vscode
+__pycache__
+*.py[cod]
+mesobandsoundingcheck_test.py
+tests

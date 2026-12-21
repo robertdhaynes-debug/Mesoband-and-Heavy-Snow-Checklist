@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from analysis import (
     build_html_report,
     calculate_hourly_metrics,
 )
+from environmental_data import fetch_environmental_data, summarize_froude_by_period
 from model_data import (
     MODEL_CONFIG,
     STATIONS,
@@ -34,6 +37,8 @@ app = FastAPI(title="Mesoband Snowfall Checklist")
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="snowfall-profile")
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
+_MAX_RETAINED_JOBS = 10
+_JOB_RETENTION_SECONDS = 3600
 _HTML_PATH = Path(__file__).resolve().with_name("index.html")
 _ANSWER_OPTIONS = {"Yes", "No", "Not assessed"}
 
@@ -50,6 +55,33 @@ def _update_job(job_id: str, **updates: Any) -> None:
         _jobs[job_id].update(updates)
 
 
+def _discard_job(job_id: str) -> None:
+    with _jobs_lock:
+        _jobs.pop(job_id, None)
+
+
+def _prune_jobs(now: float) -> None:
+    expired = [
+        job_id
+        for job_id, job in _jobs.items()
+        if job["status"] in {"complete", "failed"}
+        and now - job["_created_at"] > _JOB_RETENTION_SECONDS
+    ]
+    for job_id in expired:
+        _jobs.pop(job_id, None)
+
+    completed = sorted(
+        (
+            (job["_created_at"], job_id)
+            for job_id, job in _jobs.items()
+            if job["status"] in {"complete", "failed"}
+        )
+    )
+    while len(_jobs) >= _MAX_RETAINED_JOBS and completed:
+        _, job_id = completed.pop(0)
+        _jobs.pop(job_id, None)
+
+
 def _aggregate_period_metrics(
     hourly_metrics: list[dict[str, float]],
 ) -> dict[str, float]:
@@ -59,9 +91,24 @@ def _aggregate_period_metrics(
         finite = values[np.isfinite(values)]
         metrics[key] = float(np.mean(finite)) if finite.size else float("nan")
 
-    for level in (850, 925):
-        speed_key = f"{level}mb Wind Speed (kts)"
-        direction_key = f"{level}mb Wind Direction (deg)"
+    wind_pairs = [
+        ("Surface Wind Speed (kts)", "Surface Wind Direction (deg)"),
+        *[
+            (f"{level}mb Wind Speed (kts)", f"{level}mb Wind Direction (deg)")
+            for level in (925, 850, 700, 500)
+        ],
+        (
+            "Mean Wind Speed (700-500mb) (kts)",
+            "Mean Wind Direction (700-500mb) (deg)",
+        ),
+        (
+            "Mean Wind Speed (850-500mb) (kts)",
+            "Mean Wind Direction (850-500mb) (deg)",
+        ),
+    ]
+    for speed_key, direction_key in wind_pairs:
+        if speed_key not in hourly_metrics[0] or direction_key not in hourly_metrics[0]:
+            continue
         speeds = np.asarray([sample[speed_key] for sample in hourly_metrics], dtype=float)
         directions = np.asarray(
             [sample[direction_key] for sample in hourly_metrics], dtype=float
@@ -79,6 +126,22 @@ def _aggregate_period_metrics(
         metrics[direction_key] = float(
             (np.degrees(np.arctan2(-mean_u, -mean_v)) + 360) % 360
         )
+
+    for key in (
+        "Wind Direction Change (700-500mb) (deg)",
+        "Wind Direction Change (850-500mb) (deg)",
+    ):
+        if key not in hourly_metrics[0]:
+            continue
+        values = np.asarray([sample[key] for sample in hourly_metrics], dtype=float)
+        values = values[np.isfinite(values)]
+        if values.size:
+            angle = np.deg2rad(values)
+            metrics[key] = float(
+                np.degrees(
+                    np.arctan2(np.mean(np.sin(angle)), np.mean(np.cos(angle)))
+                )
+            )
     return metrics
 
 
@@ -97,14 +160,76 @@ def _run_analysis(
             job_id,
             status="running",
             progress=0,
+            message="Fetching Froude and lake-temperature observations.",
+        )
+        environmental = fetch_environmental_data()
+        froude_records = environmental["froude"].get("records", [])
+        froude_by_time = {
+            record["valid_time"]: record["froude"] for record in froude_records
+        }
+        lakes = {
+            "champlain": next(
+                (
+                    lake
+                    for lake in environmental["lakes"]
+                    if "Champlain" in lake["name"] and lake.get("available")
+                ),
+                {},
+            ),
+            "ontario": next(
+                (
+                    lake
+                    for lake in environmental["lakes"]
+                    if "Ontario" in lake["name"] and lake.get("available")
+                ),
+                {},
+            ),
+        }
+        froude_periods = summarize_froude_by_period(periods, environmental["froude"])
+        _update_job(
+            job_id,
             message=f"Fetching {model} forecast soundings.",
+            environmental=environmental,
         )
         for forecast_hour in range(run.max_hour + 1):
+            previous_metrics = hourly_metrics.get(forecast_hour - 1)
             profile = fetch_sounding_profile(
                 model, run.init_time, forecast_hour, station
             )
             hourly_metrics[forecast_hour] = calculate_hourly_metrics(
-                profile, model, station, forecast_hour
+                profile,
+                model,
+                station,
+                forecast_hour,
+                previous_metrics=previous_metrics,
+            )
+            valid_time = (
+                run.init_time + timedelta(hours=forecast_hour)
+            ).replace(tzinfo=timezone.utc)
+            timestamp = valid_time.isoformat(timespec="minutes")
+            lake_temperature = lakes["champlain"].get(
+                "temperature_c", float("nan")
+            )
+            hourly_metrics[forecast_hour].update(
+                {
+                    "Froude Number (mean)": froude_by_time.get(
+                        timestamp, float("nan")
+                    ),
+                    "Froude Number (maximum)": froude_by_time.get(
+                        timestamp, float("nan")
+                    ),
+                    "Froude Number (minimum)": froude_by_time.get(
+                        timestamp, float("nan")
+                    ),
+                    "Lake Champlain Temperature (degC)": lake_temperature,
+                    "Lake Ontario Surface Temperature (degC)": lakes[
+                        "ontario"
+                    ].get("temperature_c", float("nan")),
+                    "Lake-850mb Delta T (degC)": lake_temperature
+                    - hourly_metrics[forecast_hour].get(
+                        "850mb Temperature (degC)", float("nan")
+                    ),
+                }
             )
             progress = round((forecast_hour + 1) / (run.max_hour + 1) * 90)
             _update_job(
@@ -122,6 +247,14 @@ def _run_analysis(
             metrics = _aggregate_period_metrics(
                 [hourly_metrics[hour] for hour in forecast_hours]
             )
+            froude_summary = froude_periods[period["key"]]
+            metrics.update(
+                {
+                    "Froude Number (mean)": froude_summary["mean"],
+                    "Froude Number (maximum)": froude_summary["maximum"],
+                    "Froude Number (minimum)": froude_summary["minimum"],
+                }
+            )
 
             results.append(
                 {
@@ -133,6 +266,7 @@ def _run_analysis(
                         {"forecast_hour": hour, "metrics": hourly_metrics[hour]}
                         for hour in forecast_hours
                     ],
+                    "froude": froude_summary,
                     "analysis": analyze_hour(
                         metrics, answers.get(period["key"], {})
                     ),
@@ -146,6 +280,7 @@ def _run_analysis(
             0,
             run.max_hour,
             run.init_time,
+            environmental,
         )
         _update_job(
             job_id,
@@ -153,6 +288,7 @@ def _run_analysis(
             progress=100,
             message="Threat profile is ready.",
             results=results,
+            environmental=environmental,
             report=report,
         )
     except Exception as exc:
@@ -241,38 +377,58 @@ def submit_job(request: AnalysisRequest) -> dict[str, str]:
                 detail=f"Invalid checklist answer: {sorted(invalid_answers)[0]}",
             )
 
-    try:
-        run = resolve_latest_run(request.model, request.cycle)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    valid_period_keys = {
-        period["key"] for period in build_synoptic_periods(run.init_time, run.max_hour)
-    }
-    unknown_periods = set(request.answers).difference(valid_period_keys)
-    if unknown_periods:
-        raise HTTPException(
-            status_code=422,
-            detail=f"Unknown checklist period: {sorted(unknown_periods)[0]}",
-        )
     job_id = uuid.uuid4().hex
     with _jobs_lock:
+        if any(
+            job["status"] in {"resolving", "queued", "running"}
+            for job in _jobs.values()
+        ):
+            raise HTTPException(
+                status_code=429,
+                detail="An analysis is already running. Please try again later.",
+            )
+        _prune_jobs(time.time())
         _jobs[job_id] = {
-            "status": "queued",
+            "status": "resolving",
             "progress": 0,
-            "message": "Waiting for analysis worker.",
+            "message": "Finding a complete forecast run.",
             "model": request.model,
             "station": request.station,
-            "init_time": run.init_time.isoformat(timespec="minutes") + "Z",
-            "fell_back": run.fell_back,
+            "_created_at": time.time(),
         }
-    _executor.submit(
-        _run_analysis,
-        job_id,
-        request.model,
-        request.station,
-        run,
-        request.answers,
-    )
+    try:
+        run = resolve_latest_run(request.model, request.cycle)
+        valid_period_keys = {
+            period["key"]
+            for period in build_synoptic_periods(run.init_time, run.max_hour)
+        }
+        unknown_periods = set(request.answers).difference(valid_period_keys)
+        if unknown_periods:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unknown checklist period: {sorted(unknown_periods)[0]}",
+            )
+        _update_job(
+            job_id,
+            status="queued",
+            message="Waiting for analysis worker.",
+            init_time=run.init_time.isoformat(timespec="minutes") + "Z",
+            fell_back=run.fell_back,
+        )
+        _executor.submit(
+            _run_analysis,
+            job_id,
+            request.model,
+            request.station,
+            run,
+            request.answers,
+        )
+    except RuntimeError as exc:
+        _discard_job(job_id)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception:
+        _discard_job(job_id)
+        raise
     return {"job_id": job_id}
 
 
@@ -285,7 +441,7 @@ def job_status(job_id: str) -> dict[str, Any]:
         response = {
             key: value
             for key, value in job.items()
-            if key not in {"report", "results"}
+            if key not in {"report", "results", "_created_at"}
         }
         response["period_summaries"] = [
             {

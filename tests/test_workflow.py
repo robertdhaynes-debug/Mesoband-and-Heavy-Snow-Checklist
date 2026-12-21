@@ -1,9 +1,17 @@
 from datetime import datetime
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
+import pytest
+from fastapi import HTTPException
 
-from analysis import CATEGORIES, build_html_report, calculate_hourly_metrics
+from environmental_data import _fetch_lake_ontario
+from analysis import (
+    CATEGORIES,
+    METRIC_GROUPS,
+    build_html_report,
+    calculate_hourly_metrics,
+)
 from metpy.units import units
 from model_data import ModelRun, build_synoptic_periods, resolve_latest_run
 from server import (
@@ -11,7 +19,9 @@ from server import (
     _jobs,
     _jobs_lock,
     _run_analysis,
+    AnalysisRequest,
     job_status,
+    submit_job,
 )
 
 
@@ -61,6 +71,34 @@ def test_metric_interpolation_handles_surface_pressure_below_1000_hpa() -> None:
 
     assert np.isfinite(metrics["1000-500mb Thickness (dam)"])
     assert np.isfinite(metrics["850mb Wind Speed (kts)"])
+    atmospheric_metrics = {
+        metric
+        for group, names in METRIC_GROUPS.items()
+        if group != "Orographic and Lake Context"
+        for metric in names
+    }
+    assert atmospheric_metrics.issubset(metrics)
+
+
+def test_surface_and_height_change_metrics_use_previous_forecast_hour() -> None:
+    profile = {
+        "p": np.array([990, 925, 850, 700, 500, 300, 200]) * units.hPa,
+        "z": np.array([100, 800, 1500, 3000, 5500, 9000, 12000]) * units.meter,
+        "T": np.array([274, 270, 265, 255, 240, 225, 215]) * units.kelvin,
+        "Td": np.array([272, 268, 263, 253, 238, 223, 213]) * units.kelvin,
+        "u": np.full(7, 10) * units("m/s"),
+        "v": np.full(7, 5) * units("m/s"),
+        "omega": np.full(7, -0.5) * units("Pa/s"),
+    }
+    previous = calculate_hourly_metrics(profile, "RAP", "KBTV", 0)
+
+    current = calculate_hourly_metrics(
+        profile, "RAP", "KBTV", 1, previous_metrics=previous
+    )
+
+    assert current["Surface Temp Change (degF)"] == 0
+    assert current["Surface Pressure Change (mb)"] == 0
+    assert current["700mb Height Change (ft)"] == 0
 
 
 def test_period_wind_direction_uses_vector_average() -> None:
@@ -86,10 +124,43 @@ def test_period_wind_direction_uses_vector_average() -> None:
     assert metrics["850mb Wind Speed (kts)"] > 19
 
 
+def test_job_submission_is_rejected_while_analysis_is_active() -> None:
+    job_id = "workflow-active-test"
+    with _jobs_lock:
+        _jobs[job_id] = {"status": "running"}
+
+    try:
+        with pytest.raises(HTTPException) as error:
+            submit_job(AnalysisRequest(model="HRRR", cycle=0, station="KBTV"))
+    finally:
+        with _jobs_lock:
+            _jobs.pop(job_id, None)
+
+    assert error.value.status_code == 429
+
+
+def test_lake_ontario_grid_mean_ignores_non_finite_cells() -> None:
+    response = Mock()
+    response.text = (
+        "time,latitude,longitude,sst\n"
+        "UTC,degrees_north,degrees_east,degree_C\n"
+        "2026-12-19T12:00:00Z,43.5,-77.0,5.0\n"
+        "2026-12-19T12:00:00Z,43.6,-77.1,NaN\n"
+        "2026-12-19T12:00:00Z,43.7,-77.2,7.0\n"
+    )
+    with patch("environmental_data.requests.get", return_value=response):
+        lake = _fetch_lake_ontario()
+
+    assert lake["available"] is True
+    assert lake["temperature_c"] == 6.0
+    assert lake["valid_grid_cells"] == 2
+
+
 def test_html_report_contains_periods_and_embedded_charts() -> None:
     analysis = {
         "scores": {category: 0.25 for category in CATEGORIES},
         "findings": {category: {"pros": [], "cons": []} for category in CATEGORIES},
+        "metrics": {"Surface Temperature (degF)": 31},
     }
     results = [
         {
@@ -97,6 +168,13 @@ def test_html_report_contains_periods_and_embedded_charts() -> None:
             "valid_start": "2026-12-19T03:00Z",
             "valid_end": "2026-12-19T05:00Z",
             "forecast_hours": [0, 1, 2],
+            "hourly_metrics": [
+                {
+                    "forecast_hour": hour,
+                    "metrics": {"Surface Temperature (degF)": 30 + hour},
+                }
+                for hour in (0, 1, 2)
+            ],
             "analysis": analysis,
         }
     ]
@@ -108,6 +186,10 @@ def test_html_report_contains_periods_and_embedded_charts() -> None:
     assert "2026-12-19 03Z" in report
     assert "<svg" in report
     assert "Initialization: 2026-12-19 03Z" in report
+    assert "Atmospheric variables" in report
+    assert "Download all hourly and period metrics" in report
+    assert "31.00" in report
+    assert "Surface Temperature (degF)" in report
 
 
 def test_background_job_completes_and_exposes_report() -> None:
@@ -133,6 +215,13 @@ def test_background_job_completes_and_exposes_report() -> None:
     with (
         patch("server.fetch_sounding_profile", return_value={}),
         patch("server.calculate_hourly_metrics", return_value=metrics),
+        patch(
+            "server.fetch_environmental_data",
+            return_value={
+                "froude": {"available": False, "records": [], "error": "unavailable"},
+                "lakes": [],
+            },
+        ),
     ):
         _run_analysis(job_id, "HRRR", "KBTV", run, {})
 
