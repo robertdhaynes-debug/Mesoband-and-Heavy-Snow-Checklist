@@ -6,6 +6,8 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from bufkit_data import parse_bufkit
+
 from environmental_data import _fetch_lake_ontario
 from analysis import (
     CATEGORIES,
@@ -23,6 +25,8 @@ from server import (
     _jobs_lock,
     _run_analysis,
     AnalysisRequest,
+    bufkit_options,
+    bufkit_profile,
     job_status,
     submit_job,
 )
@@ -284,3 +288,68 @@ def test_background_job_completes_and_exposes_report() -> None:
     assert status["period_summaries"][0]["top_threats"]
     with _jobs_lock:
         del _jobs[job_id]
+
+
+def test_bufkit_options_do_not_fetch_profile_data() -> None:
+    with patch("server.fetch_bufkit_profile") as fetch:
+        options = bufkit_options()
+
+    assert options["models"] == ["RAP", "HRRR", "RRFS"]
+    assert "KBTV" in options["stations"]
+    assert options["questions"] == CHECKLIST_QUESTIONS
+    fetch.assert_not_called()
+
+
+def test_bufkit_profile_endpoint_fetches_only_the_requested_selection() -> None:
+    profile = {
+        "model": "HRRR",
+        "station": "KBTV",
+        "init_time": "2026-12-31T00:00Z",
+        "source": "Iowa Environmental Mesonet BUFKIT",
+        "forecast_hours": [],
+    }
+    environmental = {"froude": {"records": []}, "lakes": []}
+
+    with (
+        patch("server.fetch_bufkit_profile", return_value=profile) as fetch_profile,
+        patch("server.fetch_environmental_data", return_value=environmental),
+    ):
+        response = bufkit_profile("hrrr", "kbtv")
+
+    assert response == {"profile": profile, "environmental": environmental}
+    fetch_profile.assert_called_once_with("HRRR", "KBTV")
+
+
+def test_bufkit_profile_endpoint_rejects_unlisted_models() -> None:
+    with patch("server.fetch_bufkit_profile") as fetch_profile:
+        with pytest.raises(HTTPException) as error:
+            bufkit_profile("UNLISTED", "KBTV")
+
+    assert error.value.status_code == 422
+    fetch_profile.assert_not_called()
+
+
+def test_parse_bufkit_builds_forecast_hours_from_feed() -> None:
+    levels = "\n".join(
+        (
+            "1000 0 -1 -2 280 180 10 -0.1 0 100",
+            "900 -5 -6 -7 290 190 15 -0.2 0 1000",
+            "800 -10 -11 -12 300 200 20 -0.3 0 2000",
+        )
+    )
+    text = f"""TIME = 261231/0000
+STIM = 0.0
+TIME = 261231/0000
+PRES TMPC TMWC DWPC THTE DRCT SKNT OMEG CLOD HGHT
+{levels}
+STIM = 1.0
+TIME = 261231/0100
+PRES TMPC TMWC DWPC THTE DRCT SKNT OMEG CLOD HGHT
+{levels}
+"""
+
+    profile = parse_bufkit(text, "HRRR", "KBTV")
+
+    assert profile["init_time"] == "2026-12-31T00:00Z"
+    assert [item["forecast_hour"] for item in profile["forecast_hours"]] == [0, 1]
+    assert len(profile["forecast_hours"][1]["levels"]) == 3

@@ -1,49 +1,20 @@
-#!/usr/bin/env python3
-"""Refresh the static browser app's latest BUFKIT profile cache."""
-
 from __future__ import annotations
 
-import json
-import logging
 import math
 import re
-import sys
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 import requests
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-from analysis import CATEGORIES, CHECKLIST_QUESTIONS, METRIC_GROUPS
-from environmental_data import fetch_environmental_data
+from model_data import STATIONS
 
 
-DATA_DIR = ROOT / "data" / "bufkit"
-MANIFEST_PATH = DATA_DIR / "manifest.json"
-APP_CONFIG_PATH = ROOT / "data" / "app-config.json"
-ENVIRONMENT_PATH = DATA_DIR / "environment.json"
-MODELS = ("rap", "hrrr", "rrfs")
-STATIONS = (
-    "KBTV",
-    "KMPV",
-    "KMSS",
-    "KPBG",
-    "VSF",
-    "KSLK",
-    "RUT",
-    "OGS",
-    "JAYV",
-    "KMVL",
-    "EFK",
-    "KLEB",
-    "1V4",
-)
+BUFKIT_MODELS = ("RAP", "HRRR", "RRFS")
+BUFKIT_STATIONS = tuple(sorted(STATIONS))
 _TIME_PATTERN = re.compile(r"\b(\d{6}/\d{4})\b")
 _MISSING = -9000
-logger = logging.getLogger("bufkit_cache")
+_SOURCE_URL = "https://metfs1.agron.iastate.edu/data/bufkit"
 
 
 def _parse_time(value: str) -> datetime:
@@ -78,8 +49,6 @@ def _parse_levels(lines: list[str]) -> list[dict[str, float | None]]:
     for line in lines[header_index + 1 :]:
         fields = line.split()
         if not fields:
-            if started:
-                continue
             continue
         try:
             row = [float(field) for field in fields]
@@ -135,7 +104,7 @@ def parse_bufkit(text: str, model: str, station: str) -> dict[str, Any]:
     lines = text.splitlines()
     init_time = _time_from_text(text)
     if init_time is None:
-        raise ValueError(f"{model.upper()} {station} BUFKIT file has no valid TIME.")
+        raise ValueError(f"{model} {station} BUFKIT file has no valid TIME.")
 
     start_indices = [
         index
@@ -181,105 +150,25 @@ def parse_bufkit(text: str, model: str, station: str) -> dict[str, Any]:
 
     forecasts.sort(key=lambda profile: profile["forecast_hour"])
     if not forecasts:
-        raise ValueError(f"{model.upper()} {station} BUFKIT file has no usable profiles.")
+        raise ValueError(f"{model} {station} BUFKIT file has no usable profiles.")
     return {
-        "model": model.upper(),
-        "station": station.upper(),
+        "model": model,
+        "station": station,
         "init_time": init_time.isoformat(timespec="minutes").replace("+00:00", "Z"),
         "source": "Iowa Environmental Mesonet BUFKIT",
         "forecast_hours": forecasts,
     }
 
 
-def _feed_url(model: str, station: str) -> str:
-    return (
-        "https://metfs1.agron.iastate.edu/data/bufkit/"
-        f"{model}/{model}_{station.lower()}.buf"
-    )
+def fetch_bufkit_profile(model: str, station: str) -> dict[str, Any]:
+    model = model.upper()
+    station = station.upper()
+    if model not in BUFKIT_MODELS:
+        raise ValueError(f"Unsupported BUFKIT model: {model}")
+    if station not in STATIONS:
+        raise ValueError(f"Unknown BUFKIT station: {station}")
 
-
-def _write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(_json_safe(payload), allow_nan=False, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    temporary.replace(path)
-
-
-def _json_safe(value: Any) -> Any:
-    if isinstance(value, float) and not math.isfinite(value):
-        return None
-    if isinstance(value, dict):
-        return {key: _json_safe(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_json_safe(item) for item in value]
-    return value
-
-
-def update_profiles() -> dict[str, Any]:
-    session = requests.Session()
-    profiles = []
-    errors = []
-    for model in MODELS:
-        for station in STATIONS:
-            url = _feed_url(model, station)
-            try:
-                response = session.get(url, timeout=30)
-                response.raise_for_status()
-                profile = parse_bufkit(response.text, model, station)
-                relative_path = Path("profiles") / model / f"{station.lower()}.json"
-                _write_json(DATA_DIR / relative_path, profile)
-                profiles.append(
-                    {
-                        "model": model.upper(),
-                        "station": station,
-                        "init_time": profile["init_time"],
-                        "forecast_hours": len(profile["forecast_hours"]),
-                        "profile_url": relative_path.as_posix(),
-                    }
-                )
-                logger.info(
-                    "Cached %s %s run %s (%d forecast hours)",
-                    model.upper(),
-                    station,
-                    profile["init_time"],
-                    len(profile["forecast_hours"]),
-                )
-            except (requests.RequestException, ValueError, OSError) as exc:
-                message = f"{model.upper()} {station}: {exc}"
-                errors.append(message)
-                logger.warning("Skipping unavailable profile: %s", message)
-
-    if not profiles:
-        raise RuntimeError("No BUFKIT profiles were refreshed; keeping the previous manifest.")
-
-    manifest = {
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": "Iowa Environmental Mesonet BUFKIT",
-        "environment_url": "environment.json",
-        "profiles": profiles,
-        "refresh_errors": errors,
-    }
-    _write_json(MANIFEST_PATH, manifest)
-    _write_json(
-        APP_CONFIG_PATH,
-        {
-            "categories": CATEGORIES,
-            "questions": CHECKLIST_QUESTIONS,
-            "metric_groups": METRIC_GROUPS,
-        },
-    )
-    _write_json(ENVIRONMENT_PATH, fetch_environmental_data())
-    logger.info(
-        "Published %d profiles; %d feeds unavailable.",
-        len(profiles),
-        len(errors),
-    )
-    return manifest
-
-
-if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
-    update_profiles()
+    url = f"{_SOURCE_URL}/{model.lower()}/{model.lower()}_{station.lower()}.buf"
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+    return parse_bufkit(response.text, model, station)

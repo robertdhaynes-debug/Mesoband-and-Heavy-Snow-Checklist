@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, StrictBool
@@ -18,10 +19,12 @@ from starlette.concurrency import run_in_threadpool
 from analysis import (
     CATEGORIES,
     CHECKLIST_QUESTIONS,
+    METRIC_GROUPS,
     analyze_hour,
     build_html_report,
     calculate_hourly_metrics,
 )
+from bufkit_data import BUFKIT_MODELS, BUFKIT_STATIONS, fetch_bufkit_profile
 from environmental_data import fetch_environmental_data, summarize_froude_by_period
 from model_data import (
     MODEL_CONFIG,
@@ -40,6 +43,14 @@ _jobs_lock = threading.Lock()
 _MAX_RETAINED_JOBS = 10
 _JOB_RETENTION_SECONDS = 3600
 _HTML_PATH = Path(__file__).resolve().with_name("index.html")
+_STATIC_ASSETS = {
+    name: Path(__file__).resolve().with_name(name)
+    for name in (
+        "static_app.js",
+        "static_analysis.js",
+        "static_calculations.js",
+    )
+}
 
 
 class AnalysisRequest(BaseModel):
@@ -306,6 +317,14 @@ def home() -> FileResponse:
     return FileResponse(_HTML_PATH)
 
 
+@app.get("/{asset_name}", response_class=FileResponse, include_in_schema=False)
+def frontend_asset(asset_name: str) -> FileResponse:
+    asset_path = _STATIC_ASSETS.get(asset_name)
+    if asset_path is None:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    return FileResponse(asset_path)
+
+
 @app.get("/api/options")
 def options() -> dict[str, Any]:
     return {
@@ -320,6 +339,50 @@ def options() -> dict[str, Any]:
         "questions": list(CHECKLIST_QUESTIONS),
         "categories": CATEGORIES,
     }
+
+
+@app.get("/api/bufkit/options")
+def bufkit_options() -> dict[str, Any]:
+    return {
+        "models": list(BUFKIT_MODELS),
+        "stations": list(BUFKIT_STATIONS),
+        "questions": CHECKLIST_QUESTIONS,
+        "categories": CATEGORIES,
+        "metric_groups": METRIC_GROUPS,
+    }
+
+
+@app.get("/api/bufkit/profile")
+def bufkit_profile(model: str, station: str) -> dict[str, Any]:
+    normalized_model = model.upper()
+    normalized_station = station.upper()
+    if normalized_model not in BUFKIT_MODELS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported BUFKIT model: {normalized_model}",
+        )
+    if normalized_station not in BUFKIT_STATIONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown BUFKIT station: {normalized_station}",
+        )
+    try:
+        profile = fetch_bufkit_profile(normalized_model, normalized_station)
+        environmental = fetch_environmental_data()
+    except requests.RequestException as exc:
+        logger.exception("Unable to fetch BUFKIT profile %s %s", model, station)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Unable to retrieve the selected BUFKIT profile: {exc}",
+        ) from exc
+    except ValueError as exc:
+        logger.exception("Unable to parse BUFKIT profile %s %s", model, station)
+        raise HTTPException(
+            status_code=502,
+            detail=f"The selected BUFKIT profile could not be parsed: {exc}",
+        ) from exc
+
+    return {"profile": profile, "environmental": environmental}
 
 
 @app.get("/api/preview")

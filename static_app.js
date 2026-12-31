@@ -5,9 +5,7 @@ import {
 } from "./static_calculations.js";
 import {scorePeriod, threatLabel} from "./static_analysis.js";
 
-const DATA_ROOT = new URL("data/", document.baseURI);
-const MANIFEST_URL = new URL("bufkit/manifest.json", DATA_ROOT);
-const CONFIG_URL = new URL("app-config.json", DATA_ROOT);
+const OPTIONS_URL = new URL("/api/bufkit/options", window.location.origin);
 const modelSelect = document.querySelector("#model");
 const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
@@ -18,7 +16,6 @@ const resultStatus = document.querySelector("#result-status");
 const resultsContent = document.querySelector("#results-content");
 const downloadButton = document.querySelector("#download-button");
 
-let manifest;
 let config;
 let loadedProfile;
 let periods = [];
@@ -37,7 +34,7 @@ document.querySelectorAll('[role="tab"]').forEach((tab) => {
 });
 
 async function fetchJson(url) {
-  const response = await fetch(url, {cache: "no-cache"});
+  const response = await fetch(url, {cache: "no-store"});
   if (!response.ok) throw new Error(`Request failed (${response.status}): ${url}`);
   return response.json();
 }
@@ -52,21 +49,9 @@ function fillSelect(select, values) {
   }
 }
 
-function entriesForModel(model) {
-  return manifest.profiles.filter((entry) => entry.model === model);
-}
-
-function selectedEntry() {
-  return entriesForModel(modelSelect.value)
-    .find((entry) => entry.station === stationSelect.value);
-}
-
 function updateStations() {
-  const stations = entriesForModel(modelSelect.value)
-    .map((entry) => entry.station)
-    .sort();
-  fillSelect(stationSelect, stations);
-  loadButton.disabled = stations.length === 0;
+  fillSelect(stationSelect, config?.stations || []);
+  loadButton.disabled = !modelSelect.value || !stationSelect.value;
   runSummary.hidden = true;
   clearLoadedResults();
 }
@@ -253,30 +238,24 @@ function downloadCsv() {
 }
 
 async function loadSelectedProfile() {
-  const entry = selectedEntry();
-  if (!entry) {
-    profileStatus.textContent = "There is no cached profile for this selection.";
-    return;
-  }
   loadButton.disabled = true;
-  profileStatus.textContent = "Loading the selected cached profile and calculating its parameters…";
+  profileStatus.textContent = "Fetching the selected BUFKIT profile and calculating its parameters…";
   checklistContent.textContent = "Calculations are running for the selected profile.";
   resultsContent.replaceChildren();
   downloadButton.hidden = true;
   try {
-    const profileUrl = new URL(entry.profile_url, MANIFEST_URL);
-    const environmentUrl = new URL("environment.json", MANIFEST_URL);
-    const [profile, cachedEnvironment] = await Promise.all([
-      fetchJson(profileUrl),
-      fetchJson(environmentUrl),
-    ]);
+    const profileUrl = new URL("/api/bufkit/profile", window.location.origin);
+    profileUrl.searchParams.set("model", modelSelect.value);
+    profileUrl.searchParams.set("station", stationSelect.value);
+    const response = await fetchJson(profileUrl);
+    const profile = response.profile;
     if (!Array.isArray(profile.forecast_hours) || profile.forecast_hours.length === 0) {
-      throw new Error("The selected cache entry contains no forecast soundings.");
+      throw new Error("The selected BUFKIT feed contains no forecast soundings.");
     }
     periods = buildPeriods(profile);
     if (!periods.length) throw new Error("No valid UTC forecast periods were found.");
     loadedProfile = profile;
-    environmental = cachedEnvironment;
+    environmental = response.environmental;
     answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
 
     const calculated = new Map();
@@ -310,13 +289,10 @@ async function loadSelectedProfile() {
 
     renderChecklist();
     renderResults();
-    const fallbacks = manifest.refresh_errors?.length
-      ? ` ${manifest.refresh_errors.length} station/model feeds were unavailable during the last refresh.`
-      : "";
-    profileStatus.textContent = `Loaded ${profile.model} ${profile.station}, initialized ${profile.init_time}; ${profile.forecast_hours.length} forecast soundings calculated in this browser. Cache refreshed ${manifest.updated_at}.${fallbacks}`;
+    profileStatus.textContent = `Loaded ${profile.model} ${profile.station}, initialized ${profile.init_time}; ${profile.forecast_hours.length} forecast soundings fetched and calculated in this browser.`;
     runSummary.textContent = `${profile.model} · ${profile.station} · initialized ${profile.init_time} · source: ${profile.source}`;
     runSummary.hidden = false;
-    resultStatus.textContent = `${currentResults.length} UTC periods calculated from the selected cached BUFKIT profile.`;
+    resultStatus.textContent = `${currentResults.length} UTC periods calculated from the selected BUFKIT profile.`;
     downloadButton.hidden = false;
     document.querySelector("#checklist-tab").click();
   } catch (error) {
@@ -343,19 +319,18 @@ downloadButton.addEventListener("click", downloadCsv);
 
 async function initialize() {
   try {
-    [manifest, config] = await Promise.all([
-      fetchJson(MANIFEST_URL),
-      fetchJson(CONFIG_URL),
-    ]);
-    if (!manifest.profiles?.length) throw new Error("The scheduled BUFKIT cache has no available profiles.");
-    fillSelect(modelSelect, [...new Set(manifest.profiles.map((entry) => entry.model))].sort());
+    config = await fetchJson(OPTIONS_URL);
+    if (!config.models?.length || !config.stations?.length) {
+      throw new Error("No BUFKIT model or station options are available.");
+    }
+    fillSelect(modelSelect, config.models);
     modelSelect.disabled = false;
     stationSelect.disabled = false;
     updateStations();
-    profileStatus.textContent = `Profile index ready. Cache refreshed ${manifest.updated_at}. Sounding data loads only after you select a model/location and click “Load profile and calculate.”`;
+    profileStatus.textContent = "Options ready. Sounding data is fetched only after you select a model/location and click “Load profile and calculate.”";
   } catch (error) {
-    profileStatus.textContent = `Unable to load the static profile index or app configuration: ${error.message}. Wait for the scheduled BUFKIT refresh workflow to publish its first cache.`;
-    checklistContent.textContent = "Checklist questions will appear after a cached profile has been loaded.";
+    profileStatus.textContent = `Unable to load BUFKIT options: ${error.message}`;
+    checklistContent.textContent = "Checklist questions will appear after a valid BUFKIT profile has been loaded.";
   }
 }
 

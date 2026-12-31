@@ -50,7 +50,7 @@
   <main>
     <header>
       <h1>Mesoband Snowfall Checklist</h1>
-      <p class="notice">Choose a cached BUFKIT model and location, then load the profile to calculate sounding parameters in your browser. The profile cache refreshes on a scheduled basis; results are decision support, not a forecast or warning.</p>
+      <p class="notice">Choose a BUFKIT model and location, then load the latest available profile to calculate sounding parameters in your browser. Profile data is fetched when requested; results are decision support, not a forecast or warning.</p>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Analysis workflow">
@@ -66,13 +66,13 @@
     </section>
 
     <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
-      <h2>Select a cached BUFKIT profile</h2>
+      <h2>Select a BUFKIT profile</h2>
       <div class="fields">
         <div><label for="model">Model</label><select id="model" disabled></select></div>
         <div><label for="station">Forecast location</label><select id="station" disabled></select></div>
       </div>
       <button id="load-button" class="action" type="button" disabled>Load profile and calculate</button>
-      <p id="profile-status" class="status" role="status" aria-live="polite">Loading the small profile index. Sounding data is not loaded until you click the button.</p>
+      <p id="profile-status" class="status" role="status" aria-live="polite">Loading model and location options. Sounding data is fetched only after you click the button.</p>
       <div id="run-summary" hidden></div>
     </section>
 
