@@ -313,9 +313,13 @@ export function scorePeriod(metrics, answers, period, environmental, config) {
     }
   }
 
-  for (const [question, answer] of Object.entries(answers)) {
-    const categories = config.questions[question];
-    if (!categories) throw new Error(`Unknown checklist question: ${question}`);
+  for (const question of Object.keys(answers)) {
+    if (!Object.prototype.hasOwnProperty.call(config.questions, question)) {
+      throw new Error(`Unknown checklist question: ${question}`);
+    }
+  }
+  for (const [question, categories] of Object.entries(config.questions)) {
+    const answer = answers[question] ?? false;
     add(findings, categories, answer ? "pros" : "cons", `Checklist: ${question} — ${answer ? "true" : "false"}`);
   }
 

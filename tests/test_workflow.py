@@ -139,6 +139,15 @@ def test_checklist_booleans_are_scored_as_true_and_false() -> None:
     assert f"Checklist: {positive_question} — true" in positive_findings
     assert f"Checklist: {negative_question} — false" in negative_findings
 
+    default_analysis = analyze_hour(metrics.copy(), {})
+    for question, categories in CHECKLIST_QUESTIONS.items():
+        false_statement = f"Checklist: {question} — false"
+        assert any(
+            statement == false_statement
+            for category in categories
+            for statement, _ in default_analysis["findings"][category]["cons"]
+        )
+
 
 def test_analysis_request_requires_boolean_checklist_values() -> None:
     request = AnalysisRequest(
@@ -297,6 +306,8 @@ def test_bufkit_options_do_not_fetch_profile_data() -> None:
     assert options["models"] == ["RAP", "HRRR", "RRFS"]
     assert "KBTV" in options["stations"]
     assert options["questions"] == CHECKLIST_QUESTIONS
+    assert len(options["questions"]) == 31
+    assert "Does the REFS show 1 in/hr  > 50% or SPT page indicate region of higher QPF?" in options["questions"]
     fetch.assert_not_called()
 
 

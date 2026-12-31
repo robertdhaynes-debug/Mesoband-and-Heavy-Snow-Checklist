@@ -49,6 +49,17 @@ function fillSelect(select, values) {
   }
 }
 
+function emptyChecklistPeriods() {
+  return Array.from({length: 10}, (_, index) => {
+    const startHour = index * 6;
+    return {
+      key: `FH${String(startHour).padStart(2, "0")}`,
+      label: `Hr ${startHour}-${startHour + 6}`,
+      forecast_hours: [],
+    };
+  });
+}
+
 function updateStations() {
   fillSelect(stationSelect, config?.stations || []);
   loadButton.disabled = !modelSelect.value || !stationSelect.value;
@@ -59,11 +70,11 @@ function updateStations() {
 function clearLoadedResults() {
   if (!loadedProfile) return;
   loadedProfile = undefined;
-  periods = [];
+  periods = emptyChecklistPeriods();
   currentResults = [];
   environmental = undefined;
-  answers = {};
-  checklistContent.textContent = "Load a BUFKIT profile to show its UTC periods and checklist questions.";
+  answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
+  renderChecklist();
   resultsContent.replaceChildren();
   resultStatus.textContent = "Load a selected profile to calculate its results.";
   downloadButton.hidden = true;
@@ -85,11 +96,11 @@ function renderChecklist() {
   for (const period of periods) {
     const section = makeElement("section", undefined, "period");
     section.append(makeElement("h3", period.label));
-    for (const question of Object.keys(config.questions)) {
+    for (const [index, question] of Object.keys(config.questions).entries()) {
       const row = makeElement("div", undefined, "question");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
-      checkbox.id = `answer-${period.key}-${Object.keys(config.questions).indexOf(question)}`;
+      checkbox.id = `answer-${period.key}-${index}`;
       checkbox.checked = Boolean(answers[period.key]?.[question]);
       checkbox.addEventListener("change", () => {
         answers[period.key][question] = checkbox.checked;
@@ -252,11 +263,14 @@ async function loadSelectedProfile() {
     if (!Array.isArray(profile.forecast_hours) || profile.forecast_hours.length === 0) {
       throw new Error("The selected BUFKIT feed contains no forecast soundings.");
     }
+    const previousAnswers = answers;
     periods = buildPeriods(profile);
-    if (!periods.length) throw new Error("No valid UTC forecast periods were found.");
+    if (!periods.length) throw new Error("No valid forecast-hour periods were found.");
     loadedProfile = profile;
     environmental = response.environmental;
-    answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
+    answers = Object.fromEntries(periods.map((period) => [
+      period.key, previousAnswers[period.key] || {},
+    ]));
 
     const calculated = new Map();
     let previousMetrics = null;
@@ -292,16 +306,19 @@ async function loadSelectedProfile() {
     profileStatus.textContent = `Loaded ${profile.model} ${profile.station}, initialized ${profile.init_time}; ${profile.forecast_hours.length} forecast soundings fetched and calculated in this browser.`;
     runSummary.textContent = `${profile.model} · ${profile.station} · initialized ${profile.init_time} · source: ${profile.source}`;
     runSummary.hidden = false;
-    resultStatus.textContent = `${currentResults.length} UTC periods calculated from the selected BUFKIT profile.`;
+    resultStatus.textContent = `${currentResults.length} forecast-hour periods calculated from the selected BUFKIT profile.`;
     downloadButton.hidden = false;
     document.querySelector("#checklist-tab").click();
   } catch (error) {
     loadedProfile = undefined;
-    periods = [];
+    periods = emptyChecklistPeriods();
     currentResults = [];
     environmental = undefined;
+    answers = Object.fromEntries(periods.map((period) => [
+      period.key, answers[period.key] || {},
+    ]));
+    renderChecklist();
     profileStatus.textContent = `Unable to load or calculate the selected profile: ${error.message}`;
-    checklistContent.textContent = "No checklist is available until a valid profile is loaded.";
     resultStatus.textContent = "No results were produced.";
     resultsContent.replaceChildren();
   } finally {
@@ -326,11 +343,14 @@ async function initialize() {
     fillSelect(modelSelect, config.models);
     modelSelect.disabled = false;
     stationSelect.disabled = false;
+    periods = emptyChecklistPeriods();
+    answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
+    renderChecklist();
     updateStations();
     profileStatus.textContent = "Options ready. Sounding data is fetched only after you select a model/location and click “Load profile and calculate.”";
   } catch (error) {
     profileStatus.textContent = `Unable to load BUFKIT options: ${error.message}`;
-    checklistContent.textContent = "Checklist questions will appear after a valid BUFKIT profile has been loaded.";
+    checklistContent.textContent = `Unable to load checklist statements: ${error.message}`;
   }
 }
 

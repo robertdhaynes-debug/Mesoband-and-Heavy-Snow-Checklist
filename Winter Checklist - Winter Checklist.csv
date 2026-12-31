@@ -1,0 +1,33 @@
+Timeframe,Hr 0-6,Hr 6-12,Hr 12-18,Hr 18-24,Hr 24-30,Hr 30-36,Hr 36-42,Hr 42-48,Hr 48-54,Hr 54-60
+Winter Checklist Questions Below:,,,,,,,,,,
+Will the left exit region of an upper level jet influence the forecast area?,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will the right entrance region of an upper level jet influence the forecast area?,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will there be a coupled jet structure,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Are there any warm layers above freezing aloft?,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is RH > 80% in the mid-levels with limited dry air intrusion?,FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is vertical motion highest in or just under the Dendritic Growth Layer?,TRUE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will warmer theta-E temperatures around 700mb advect into the region?,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Does the REFS show 1 in/hr  > 50% or SPT page indicate region of higher QPF?,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is forcing for ascent focused in a narrow area?,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Do EPV values fall < 0 in the region of maximum vertical motion?,FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will frontogenesis/Deformation in the lower to mid-levels be present over the region?,FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will frontogenesis slope upwards into with the Dendritic Growth Layer over the region?,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is FGEN maximized in a region of mid-level diffluence northeast of the surface low or east of a thickness ridge axis? (LT),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is FGEN maximized south of the upper jet streak and at the entrance of a region of mid-level confluence? (QS),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is FGEN maximized north of stacked low pressure and at the peak of a thickness ridge axis? (Pivot),FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will the surface cyclone be developing? (LT),TRUE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will the surface cyclone be rapidly deepening? (LT/Pivot),FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will the surface cyclone be weak or elongated? (QS),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Will the surface cyclone be matured? (Pivot),FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there a zonal or WNW jet streak to the northeast of the surface low or a SW jet streak to the southwest of the surface low? (LT),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there a zonal jet streak to the northeast of the surface low and a meridional jet stream south of the surface low? (Pivot),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there a strong SW or SSW jet streak well north of the surface low (QS),TRUE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there a weak downstream ridge? (LT),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there an anomalously strong negative tilt ridge downstream? (Pivot),FALSE,TRUE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is there strong mid-level confluence over the region? (QS),FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is maximum cold air advection to the west of warm air advection? (QS),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is maximum cold air advection to the southwest of warm air advection? (LT),FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Is maximum cold air advection almost south of warm air advection (Pivot),FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Are hodographs from the surface to tropopause extending radially outwards in a straight line? (QS),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Are hodographs from the surface to tropopause curved in the northern hemisphere only? (LT),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE
+Are hodographs from the surface to tropopause curved from southwest to northeast? (Pivot),FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE

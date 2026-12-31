@@ -13,7 +13,7 @@ python -m pip install -r requirements.txt
 uvicorn server:app --host 127.0.0.1 --port 8000
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Select one of the supported BUFKIT models (RAP, HRRR, or RRFS) and a listed location. The app fetches the latest profile available for that selection from the Iowa Environmental Mesonet when requested. Checklist answers are kept separately for each UTC period. The results tab shows threat assessments and atmospheric variables, and can download a CSV.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The true/false checklist is available immediately, grouped into six-hour forecast ranges matching `Winter Checklist.csv`. Answers start false and are kept separately for each range. Select one of the supported BUFKIT models (RAP, HRRR, or RRFS) and a listed location; the app fetches the latest profile from the Iowa Environmental Mesonet only when requested. The results tab shows threat assessments and atmospheric variables, and can download a CSV.
 
 The available model/location list is intentionally limited to the entries configured by the service. BUFKIT feed availability and initialization time are determined by the upstream feed; this interface does not select historical cycles.
 

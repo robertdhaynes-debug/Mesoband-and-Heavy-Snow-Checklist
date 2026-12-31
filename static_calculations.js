@@ -353,43 +353,35 @@ export function calculateHourlyMetrics(profile, model = "BUFKIT", station = "unk
 export function buildPeriods(profile) {
   const init = new Date(profile.init_time);
   if (Number.isNaN(init.getTime())) throw new Error("BUFKIT profile has an invalid initialization time.");
-  const firstBoundary = init.getUTCHours() % 6
-    ? new Date(Date.UTC(
-      init.getUTCFullYear(), init.getUTCMonth(), init.getUTCDate(),
-      init.getUTCHours() + 6 - init.getUTCHours() % 6,
-    )) : null;
   const groups = new Map();
   for (const forecast of profile.forecast_hours) {
-    const valid = new Date(forecast.valid_time);
-    if (Number.isNaN(valid.getTime())) continue;
-    const beforeFirstBoundary = firstBoundary && valid < firstBoundary;
-    const start = beforeFirstBoundary ? init : new Date(Date.UTC(
-      valid.getUTCFullYear(), valid.getUTCMonth(), valid.getUTCDate(),
-      Math.floor(valid.getUTCHours() / 6) * 6,
-    ));
-    const key = start.toISOString();
-    if (!groups.has(key)) groups.set(key, {start, forecasts: []});
-    groups.get(key).forecasts.push(forecast);
+    const forecastHour = Number(forecast.forecast_hour);
+    if (!Number.isInteger(forecastHour) || forecastHour < 0) continue;
+    if (Number.isNaN(new Date(forecast.valid_time).getTime())) continue;
+    const startHour = Math.floor(forecastHour / 6) * 6;
+    if (!groups.has(startHour)) groups.set(startHour, []);
+    groups.get(startHour).push(forecast);
   }
-  return [...groups.values()].sort((a, b) => a.start - b.start).map((group) => {
-    group.forecasts.sort((a, b) => a.forecast_hour - b.forecast_hour);
-    const startHour = group.start.getUTCHours();
-    const end = new Date(group.start.getTime() + (startHour % 6
-      ? 6 - startHour % 6 : 6) * 3600000);
-    const first = group.forecasts[0];
-    const last = group.forecasts.at(-1);
-    const pad = (value) => String(value).padStart(2, "0");
-    const label = `${group.start.toISOString().slice(0, 10)} ${pad(startHour)}Z–${pad(end.getUTCHours())}Z (${group.forecasts.length}/6 hourly samples)`;
-    return {
-      key: `${group.start.toISOString().slice(0, 10).replaceAll("-", "")}T${pad(startHour)}`,
-      label,
-      valid_start: first.valid_time,
-      valid_end: last.valid_time,
-      period_end: end.toISOString(),
-      forecast_hours: group.forecasts.map((item) => item.forecast_hour),
-      forecasts: group.forecasts,
-    };
-  });
+  return [...groups.entries()].sort(([left], [right]) => left - right).map(
+    ([startHour, forecasts]) => {
+      forecasts.sort((left, right) => left.forecast_hour - right.forecast_hour);
+      const first = forecasts[0];
+      const last = forecasts.at(-1);
+      const endHour = startHour + 6;
+      const label = `Hr ${startHour}-${endHour} (${forecasts.length}/6 hourly samples)`;
+      const periodEnd = new Date(init.getTime() + endHour * 3600000);
+      const key = `FH${String(startHour).padStart(2, "0")}`;
+      return {
+        key,
+        label,
+        valid_start: first.valid_time,
+        valid_end: last.valid_time,
+        period_end: periodEnd.toISOString(),
+        forecast_hours: forecasts.map((item) => item.forecast_hour),
+        forecasts,
+      };
+    },
+  );
 }
 
 export function aggregatePeriodMetrics(hourlyMetrics, forecasts) {

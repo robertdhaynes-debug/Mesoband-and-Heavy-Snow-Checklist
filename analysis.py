@@ -43,35 +43,36 @@ CATEGORIES = [
 CHECKLIST_QUESTIONS = {
     "Will the left exit region of an upper level jet influence the forecast area?": ["Heavy Snowfall", "Snow Squall", "General Snow"],
     "Will the right entrance region of an upper level jet influence the forecast area?": ["General Snow", "Mixed Precipitation"],
-    "Will there be a coupled jet structure?": ["Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band", "Heavy Snowfall"],
+    "Will there be a coupled jet structure": ["Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band", "Heavy Snowfall"],
     "Are there any warm layers above freezing aloft?": ["Mixed Precipitation", "Low Snow-to-Liquid Ratio"],
     "Is RH > 80% in the mid-levels with limited dry air intrusion?": ["Heavy Snowfall", "Snow Squall", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band"],
     "Is vertical motion highest in or just under the Dendritic Growth Layer?": ["Heavy Snowfall", "Snow Squall", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band", "Lake Effect Snow", "High Snow-to-Liquid Ratio"],
     "Will warmer theta-E temperatures around 700mb advect into the region?": ["Pivoting Band", "Low Snow-to-Liquid Ratio", "Mixed Precipitation", "General Snow"],
-    "Does the HREF show 1 in/hr  > 50% or SPT page indicate region of higher QPF?": ["Heavy Snowfall", "Lake Effect Snow", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band", "Snow Squall"],
+    "Does the REFS show 1 in/hr  > 50% or SPT page indicate region of higher QPF?": ["Heavy Snowfall", "Lake Effect Snow", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band", "Snow Squall"],
     "Is forcing for ascent focused in a narrow area?": ["Heavy Snowfall", "Lake Effect Snow", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band"],
     "Do EPV values fall < 0 in the region of maximum vertical motion?": ["Heavy Snowfall", "Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band"],
-    "Will Frontogenesis/Deformation in the lower to mid-levels be present over the region?": ["Laterally Translating Band", "Lake Effect Snow", "Laterally Quasi-Stationary Band", "Pivoting Band", "Snow Squall"],
+    "Will frontogenesis/Deformation in the lower to mid-levels be present over the region?": ["Laterally Translating Band", "Lake Effect Snow", "Laterally Quasi-Stationary Band", "Pivoting Band", "Snow Squall"],
     "Will frontogenesis slope upwards into with the Dendritic Growth Layer over the region?": ["Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band"],
-    "Is FGEN maximized in a region of mid-level diffluence northeast of the surface low or east of a thickness ridge axis?": ["Laterally Translating Band"],
-    "Is FGEN maximized south of the upper jet streak and at the entrance of a region of mid-level confluence?": ["Laterally Quasi-Stationary Band"],
-    "Is FGEN maximized north of stacked low pressure and at the peak of a thickness ridge axis?": ["Pivoting Band"],
-    "Will the surface cyclone be developing?": ["Laterally Translating Band"],
-    "Will the surface cyclone be rapidly deepening?": ["Pivoting Band"],
-    "Will the surface cyclone be weak or elongated?": ["Laterally Quasi-Stationary Band"],
-    "Will the surface cyclone be matured?": ["Pivoting Band"],
-    "Is there a zonal or WNW jet streak to the northeast of the surface low or a SW jet streak to the southwest of the surface low?": ["Laterally Translating Band"],
-    "Is there a zonal jet streak to the northeast of the surface low and a meridional jet stream south of the surface low?": ["Pivoting Band"],
-    "Is there a strong SW or SSW jet streak well north of the surface low": ["Laterally Quasi-Stationary Band"],
-    "Is there a weak downstream ridge?": ["Laterally Translating Band"],
-    "Is there an anomalously strong negative tilt ridge downstream?": ["Pivoting Band"],
-    "Is there strong mid-level confluence over the region?": ["Laterally Quasi-Stationary Band"],
-    "Is maximum cold air advection to the west of warm air advection?": ["Laterally Quasi-Stationary Band"],
-    "Is maximum cold air advection to the southwest of warm air advection?": ["Laterally Translating Band"],
-    "Is maximum cold air advection almost south of warm air advection?": ["Pivoting Band"],
-    "Are hodographs from the surface to tropopause extending radially outwards in a straight line?": ["Laterally Quasi-Stationary Band"],
-    "Are hodographs from the surface to tropopause curved in the northern hemisphere only?": ["Laterally Translating Band"],
-    "Are hodographs from the surface to tropopause curved from southwest to northeast?": ["Pivoting Band"],
+    "Will frontogenesis slope upwards into with the Dendritic Growth Layer over the region?": ["Laterally Translating Band", "Laterally Quasi-Stationary Band", "Pivoting Band"],
+    "Is FGEN maximized in a region of mid-level diffluence northeast of the surface low or east of a thickness ridge axis? (LT)": ["Laterally Translating Band"],
+    "Is FGEN maximized south of the upper jet streak and at the entrance of a region of mid-level confluence? (QS)": ["Laterally Quasi-Stationary Band"],
+    "Is FGEN maximized north of stacked low pressure and at the peak of a thickness ridge axis? (Pivot)": ["Pivoting Band"],
+    "Will the surface cyclone be developing? (LT)": ["Laterally Translating Band"],
+    "Will the surface cyclone be rapidly deepening? (LT/Pivot)": ["Laterally Translating Band", "Pivoting Band"],
+    "Will the surface cyclone be weak or elongated? (QS)": ["Laterally Quasi-Stationary Band"],
+    "Will the surface cyclone be matured? (Pivot)": ["Pivoting Band"],
+    "Is there a zonal or WNW jet streak to the northeast of the surface low or a SW jet streak to the southwest of the surface low? (LT)": ["Laterally Translating Band"],
+    "Is there a zonal jet streak to the northeast of the surface low and a meridional jet stream south of the surface low? (Pivot)": ["Pivoting Band"],
+    "Is there a strong SW or SSW jet streak well north of the surface low (QS)": ["Laterally Quasi-Stationary Band"],
+    "Is there a weak downstream ridge? (LT)": ["Laterally Translating Band"],
+    "Is there an anomalously strong negative tilt ridge downstream? (Pivot)": ["Pivoting Band"],
+    "Is there strong mid-level confluence over the region? (QS)": ["Laterally Quasi-Stationary Band"],
+    "Is maximum cold air advection to the west of warm air advection? (QS)": ["Laterally Quasi-Stationary Band"],
+    "Is maximum cold air advection to the southwest of warm air advection? (LT)": ["Laterally Translating Band"],
+    "Is maximum cold air advection almost south of warm air advection (Pivot)": ["Pivoting Band"],
+    "Are hodographs from the surface to tropopause extending radially outwards in a straight line? (QS)": ["Laterally Quasi-Stationary Band"],
+    "Are hodographs from the surface to tropopause curved in the northern hemisphere only? (LT)": ["Laterally Translating Band"],
+    "Are hodographs from the surface to tropopause curved from southwest to northeast? (Pivot)": ["Pivoting Band"],
 }
 
 METRIC_GROUPS = {
@@ -812,12 +813,17 @@ def analyze_hour(
         else:
             _add_finding(findings, ["Lake Effect Snow"], "cons", f"Lake-to-850-mb temperature difference is only {lake_delta:.1f}°C", 2)
 
-    for question, answer in answers.items():
+    unknown_questions = set(answers).difference(CHECKLIST_QUESTIONS)
+    if unknown_questions:
+        raise ValueError(f"Unknown checklist question: {sorted(unknown_questions)[0]}")
+
+    for question, categories in CHECKLIST_QUESTIONS.items():
+        answer = answers.get(question, False)
         side = "pros" if answer else "cons"
         answer_text = "true" if answer else "false"
         _add_finding(
             findings,
-            CHECKLIST_QUESTIONS[question],
+            categories,
             side,
             f"Checklist: {question} — {answer_text}",
         )
