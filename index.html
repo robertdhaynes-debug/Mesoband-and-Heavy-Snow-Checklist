@@ -13,8 +13,8 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; }
-    main { max-width: 1100px; margin: auto; padding: 1.5rem; }
-    h1, h2 { color: #16465a; }
+    main { max-width: 1200px; margin: auto; padding: 1.5rem; }
+    h1, h2, h3 { color: #16465a; }
     .panel, .period { background: white; border: 1px solid #dce5eb; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
     .tabs { display: flex; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid #cbd7de; }
     .tabs button { border: 0; border-radius: 6px 6px 0 0; padding: .7rem 1rem; background: #e6eef2; color: #16465a; cursor: pointer; font: inherit; }
@@ -33,11 +33,16 @@
     .question input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: .15rem 0 0; accent-color: #176b87; }
     .threat-list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
     .threat-list li { background: #edf4f7; border-radius: 5px; padding: .4rem .65rem; }
-    iframe { width: 100%; min-height: 850px; border: 1px solid #dce5eb; border-radius: 8px; background: white; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: .75rem 0; font-size: .9rem; }
+    th, td { padding: .45rem .6rem; border-bottom: 1px solid #e4eaee; text-align: left; vertical-align: top; }
+    th { background: #edf4f7; }
+    .group th { background: #dcebf1; }
+    .score { white-space: nowrap; }
+    details { margin: .5rem 0; }
     @media (max-width: 600px) {
       main { padding: .75rem; }
-      .question { grid-template-columns: 1.25rem minmax(0, 1fr); gap: .65rem; }
-      iframe { min-height: 650px; }
+      .question { gap: .65rem; }
     }
   </style>
 </head>
@@ -45,253 +50,40 @@
   <main>
     <header>
       <h1>Mesoband Snowfall Checklist</h1>
-      <p class="notice">Mark each statement true or false for each UTC period, select an operational model cycle and station, and generate a downloadable threat profile. Results are decision support, not a forecast or warning.</p>
+      <p class="notice">Choose a cached BUFKIT model and location, then load the profile to calculate sounding parameters in your browser. The profile cache refreshes on a scheduled basis; results are decision support, not a forecast or warning.</p>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Analysis workflow">
       <button id="checklist-tab" role="tab" aria-selected="true" aria-controls="checklist-panel">Checklist</button>
-      <button id="model-tab" role="tab" aria-selected="false" aria-controls="model-panel">Model &amp; sounding</button>
+      <button id="model-tab" role="tab" aria-selected="false" aria-controls="model-panel">BUFKIT profile</button>
       <button id="results-tab" role="tab" aria-selected="false" aria-controls="results-panel">Threat profile</button>
     </nav>
 
     <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab">
       <h2>Checklist by UTC period</h2>
-      <p>Each period has its own answers. Check a box to mark its statement true; leave it unchecked to mark it false. These true/false answers contribute to the threat scores.</p>
-      <div id="checklist-content" class="status" role="status" aria-live="polite">Select a model run in the Model &amp; sounding tab to load its UTC periods.</div>
+      <p>Each period has its own answers. Check a box to mark its statement true; leave it unchecked to mark it false. These answers contribute to the threat scores.</p>
+      <div id="checklist-content" class="status" role="status" aria-live="polite">Load a BUFKIT profile to show its UTC periods and checklist questions.</div>
     </section>
 
     <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
-      <h2>Select a model run</h2>
+      <h2>Select a cached BUFKIT profile</h2>
       <div class="fields">
-        <div><label for="model">Model</label><select id="model"></select></div>
-        <div><label for="cycle">Initialization cycle (UTC)</label><select id="cycle"></select></div>
-        <div><label for="station">Forecast location</label><select id="station"></select></div>
+        <div><label for="model">Model</label><select id="model" disabled></select></div>
+        <div><label for="station">Forecast location</label><select id="station" disabled></select></div>
       </div>
-      <button id="preview-button" class="action" type="button">Find latest complete run</button>
-      <p id="preview-status" class="status" role="status"></p>
+      <button id="load-button" class="action" type="button" disabled>Load profile and calculate</button>
+      <p id="profile-status" class="status" role="status" aria-live="polite">Loading the small profile index. Sounding data is not loaded until you click the button.</p>
       <div id="run-summary" hidden></div>
-      <button id="generate-button" class="action" type="button" disabled>Generate threat profile</button>
     </section>
 
     <section id="results-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="results-tab" hidden>
       <h2>Threat profile</h2>
-      <p id="job-status" class="status" role="status">Generate a profile to see the results here.</p>
-      <div id="result-summary"></div>
-      <a id="download-link" class="action" hidden>Download standalone HTML profile</a>
-      <iframe id="report-frame" title="Generated snowfall threat profile" hidden></iframe>
+      <p id="result-status" class="status" role="status" aria-live="polite">Load a selected profile to calculate its results.</p>
+      <p class="notice">MUCAPE and wet-bulb values are calculated with browser-side approximations; review source data and operational guidance before use.</p>
+      <button id="download-button" class="action" type="button" hidden>Download metrics CSV</button>
+      <div id="results-content"></div>
     </section>
   </main>
-  <script>
-    const modelSelect = document.querySelector("#model");
-    const cycleSelect = document.querySelector("#cycle");
-    const stationSelect = document.querySelector("#station");
-    const previewStatus = document.querySelector("#preview-status");
-    const runSummary = document.querySelector("#run-summary");
-    const checklistContent = document.querySelector("#checklist-content");
-    const generateButton = document.querySelector("#generate-button");
-    const jobStatus = document.querySelector("#job-status");
-    const resultSummary = document.querySelector("#result-summary");
-    const downloadLink = document.querySelector("#download-link");
-    const reportFrame = document.querySelector("#report-frame");
-    let options;
-    let preview;
-    let activeJob = false;
-
-    document.querySelectorAll('[role="tab"]').forEach((tab) => {
-      tab.addEventListener("click", () => {
-        document.querySelectorAll('[role="tab"]').forEach((item) => {
-          const selected = item === tab;
-          item.setAttribute("aria-selected", String(selected));
-          document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
-        });
-      });
-    });
-
-    function fillSelect(select, values, labelForValue = (value) => value) {
-      select.replaceChildren();
-      values.forEach((value) => {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = labelForValue(value);
-        select.append(option);
-      });
-    }
-
-    function updateCycles() {
-      const cycles = options.models[modelSelect.value].cycles;
-      fillSelect(cycleSelect, cycles, (hour) => `${String(hour).padStart(2, "0")}Z`);
-      invalidatePreview();
-    }
-
-    function invalidatePreview() {
-      preview = undefined;
-      runSummary.hidden = true;
-      checklistContent.textContent = "Select a model run in the Model & sounding tab to load its UTC periods.";
-      generateButton.disabled = true;
-    }
-
-    function renderChecklist(periods) {
-      checklistContent.replaceChildren();
-      periods.forEach((period) => {
-        const section = document.createElement("section");
-        section.className = "period";
-        const heading = document.createElement("h3");
-        heading.textContent = period.label;
-        section.append(heading);
-        options.questions.forEach((question, index) => {
-          const row = document.createElement("div");
-          row.className = "question";
-          const label = document.createElement("label");
-          const checkbox = document.createElement("input");
-          const id = `answer-${period.key}-${index}`;
-          label.htmlFor = id;
-          label.textContent = question;
-          checkbox.id = id;
-          checkbox.type = "checkbox";
-          checkbox.dataset.question = question;
-          row.append(checkbox, label);
-          section.append(row);
-        });
-        checklistContent.append(section);
-      });
-    }
-
-    function collectAnswers() {
-      const answers = {};
-      checklistContent.querySelectorAll(".period").forEach((section, index) => {
-        const key = preview.periods[index].key;
-        answers[key] = {};
-        section.querySelectorAll('input[type="checkbox"]').forEach((checkbox) => {
-          answers[key][checkbox.dataset.question] = checkbox.checked;
-        });
-      });
-      return answers;
-    }
-
-    function showJobSummary(status) {
-      resultSummary.replaceChildren();
-      (status.period_summaries || []).forEach((period) => {
-        const section = document.createElement("section");
-        section.className = "period";
-        const heading = document.createElement("h3");
-        heading.textContent = period.label;
-        const list = document.createElement("ul");
-        list.className = "threat-list";
-        period.top_threats.forEach((threat) => {
-          const item = document.createElement("li");
-          item.textContent = `${threat.category}: ${threat.score.toFixed(2)}`;
-          list.append(item);
-        });
-        section.append(heading, list);
-        resultSummary.append(section);
-      });
-    }
-
-    async function readJson(response) {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "The server request failed.");
-      return data;
-    }
-
-    async function pollJob(jobId) {
-      try {
-        const status = await readJson(await fetch(`/api/jobs/${jobId}`));
-        jobStatus.textContent = `${status.message} ${status.progress}%`;
-        showJobSummary(status);
-        if (status.status === "complete") {
-          activeJob = false;
-          downloadLink.href = status.download_url;
-          downloadLink.download = "";
-          downloadLink.hidden = false;
-          reportFrame.src = status.report_url;
-          reportFrame.hidden = false;
-          generateButton.disabled = false;
-          return;
-        }
-        if (status.status === "failed") {
-          activeJob = false;
-          jobStatus.textContent = `Analysis failed: ${status.error || status.message}`;
-          generateButton.disabled = false;
-          return;
-        }
-        window.setTimeout(() => pollJob(jobId), 1500);
-      } catch (error) {
-        activeJob = false;
-        generateButton.disabled = false;
-        jobStatus.textContent = `Unable to retrieve analysis status: ${error.message}`;
-      }
-    }
-
-    modelSelect.addEventListener("change", updateCycles);
-    cycleSelect.addEventListener("change", invalidatePreview);
-    document.querySelector("#preview-button").addEventListener("click", async () => {
-      invalidatePreview();
-      previewStatus.textContent = "Checking model availability…";
-      try {
-        const query = new URLSearchParams({model: modelSelect.value, cycle: cycleSelect.value});
-        preview = await readJson(await fetch(`/api/preview?${query}`));
-        const fallbackNotice = preview.fell_back
-          ? ` Requested ${preview.requested_init_time}; using the preceding complete cycle.`
-          : "";
-        runSummary.textContent =
-          `${preview.model} initialized ${preview.init_time}, available through forecast hour ${preview.max_hour}.${fallbackNotice}`;
-        runSummary.hidden = false;
-        renderChecklist(preview.periods);
-        generateButton.disabled = false;
-        previewStatus.textContent = `${preview.periods.length} UTC periods are ready for checklist answers.`;
-      } catch (error) {
-        preview = undefined;
-        previewStatus.textContent = `Unable to find a complete run: ${error.message}`;
-      }
-    });
-
-    generateButton.addEventListener("click", async () => {
-      if (!preview || activeJob) return;
-      activeJob = true;
-      generateButton.disabled = true;
-      downloadLink.hidden = true;
-      reportFrame.hidden = true;
-      reportFrame.removeAttribute("src");
-      resultSummary.replaceChildren();
-      jobStatus.textContent = "Submitting analysis…";
-      document.querySelector("#results-tab").click();
-      try {
-        const response = await fetch("/api/jobs", {
-          method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({
-            model: modelSelect.value,
-            cycle: Number(cycleSelect.value),
-            station: stationSelect.value,
-            answers: collectAnswers(),
-          }),
-        });
-        const job = await readJson(response);
-        pollJob(job.job_id);
-      } catch (error) {
-        activeJob = false;
-        generateButton.disabled = false;
-        jobStatus.textContent = `Unable to start analysis: ${error.message}`;
-      }
-    });
-
-    async function initialize() {
-      try {
-        options = await readJson(await fetch("/api/options"));
-        fillSelect(modelSelect, Object.keys(options.models));
-        fillSelect(stationSelect, options.stations);
-        updateCycles();
-      } catch (error) {
-        const message = `Unable to load model options: ${error.message}. This app requires its Python backend; open the Render service URL rather than the GitHub Pages URL.`;
-        previewStatus.textContent = message;
-        checklistContent.textContent = message;
-        modelSelect.disabled = true;
-        cycleSelect.disabled = true;
-        stationSelect.disabled = true;
-        document.querySelector("#preview-button").disabled = true;
-      }
-    }
-    initialize();
-  </script>
+  <script type="module" src="static_app.js"></script>
 </body>
 </html>
