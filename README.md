@@ -1,6 +1,6 @@
 # Mesoband-and-Heavy-Snow-Checklist
 
-A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The checklist statements are embedded in the HTML; `checklist.json` holds their category mappings for scoring. On GitHub Pages, model/location options and BUFKIT profiles are loaded from a static cache refreshed manually with GitHub Actions. When run locally, the Python service fetches the selected profile on demand. Sounding parameters and threat scores are calculated in the browser.
+A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The checklist statements are embedded in the HTML; `checklist.json` holds their category mappings for scoring. On GitHub Pages, model/location options and complete GRIB-derived profiles are loaded from a static cache refreshed manually with GitHub Actions. When run locally, the Python service fetches the selected profile on demand. Sounding parameters and threat scores are calculated in the browser.
 
 ## Run locally
 
@@ -19,12 +19,12 @@ The available live model/location list is intentionally limited to entries confi
 
 ## Share the website
 
-The GitHub Pages site loads cached BUFKIT profiles from static JSON files in `data/bufkit`; it does not require a hosted API service or a Render account. Static Pages cannot query Herbie/GRIB or enforce initialization-cycle completeness, so it continues to use the latest BUFKIT feed run. To refresh that cache, open this repository's **Actions** tab, select **Refresh BUFKIT profile cache**, and choose **Run workflow**. The manual workflow fetches all supported model/location pairs, keeps prior cached profiles when an upstream feed is temporarily unavailable, and publishes successful updates through GitHub Pages. No scheduled runs are configured, so the cache changes only when you run this workflow.
+The GitHub Pages site loads cached profiles from static JSON files in `data/bufkit`; it does not require a hosted API service or a Render account. Static Pages cannot query Herbie/GRIB directly, so the manual cache workflow selects the latest complete allowed cycle for each model and saves FH00–FH47 profiles for each location. To refresh that cache, open this repository's **Actions** tab, select **Refresh model-profile cache**, and choose **Run workflow**. The workflow keeps a previous cache entry only if it is still a complete run from an allowed cycle. No scheduled runs are configured, so the cache changes only when you run this workflow.
 
 The local Python app continues to fetch profiles on demand. No BUFKIT profiles or user answers are persisted by that local service.
 
 ## Analysis and data limitations
 
-The local app uses Herbie/AWS GRIB soundings; GitHub Pages uses the BUFKIT feed cache. Environmental observations include the external Combined Greens Froude forecast, Lake Champlain water temperature, and a Lake Ontario GLSEA regional grid mean. Environmental observations can have different valid times and sources. MUCAPE and wet-bulb calculations use browser-side approximations, and the scoring is decision support rather than a verbatim reproduction of every legacy Colab/workbook rule. HREF/SPT integrations are not included. Review the source data and operational guidance; this is not an operational forecast or warning.
+The local app and cache refresh workflow use Herbie/AWS GRIB soundings. Environmental observations include the external Combined Greens Froude forecast, Lake Champlain water temperature, and a Lake Ontario GLSEA regional grid mean. Environmental observations can have different valid times and sources. MUCAPE and wet-bulb calculations use browser-side approximations, and the scoring is decision support rather than a verbatim reproduction of every legacy Colab/workbook rule. HREF/SPT integrations are not included. Review the source data and operational guidance; this is not an operational forecast or warning.
 
 The original `mesobandsoundingcheck_test.py` notebook export is retained for reference and still contains its Google Colab/Drive workflows. The browser app does not use Google Drive or Sheets.

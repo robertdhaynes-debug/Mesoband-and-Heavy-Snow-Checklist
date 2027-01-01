@@ -27,7 +27,9 @@ from model_data import (
     MODEL_CONFIG,
     ModelRun,
     build_synoptic_periods,
+    resolve_latest_complete_run,
     resolve_latest_run,
+    run_has_complete_hours,
 )
 from scripts import update_bufkit_cache
 from server import (
@@ -60,13 +62,21 @@ def test_embedded_checklist_questions_match_scoring_data() -> None:
     assert json.loads(match.group(1)) == list(CHECKLIST_QUESTIONS)
 
 
-def test_refresh_profile_cache_keeps_previous_feed_when_refresh_fails(
+def test_refresh_profile_cache_keeps_previous_complete_cycle_when_refresh_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     manifest_path = tmp_path / "manifest.json"
     profile_path = tmp_path / "profiles" / "hrrr" / "kpbg.json"
     profile_path.parent.mkdir(parents=True)
-    profile_path.write_text('{"cached":true}', encoding="utf-8")
+    previous_profile = {
+        "model": "HRRR",
+        "station": "KPBG",
+        "init_time": "2026-12-31T12:00Z",
+        "forecast_hours": [
+            {"forecast_hour": hour} for hour in range(MAX_PROFILE_HOURS)
+        ],
+    }
+    profile_path.write_text(json.dumps(previous_profile), encoding="utf-8")
     manifest_path.write_text(
         json.dumps(
             {
@@ -89,23 +99,36 @@ def test_refresh_profile_cache_keeps_previous_feed_when_refresh_fails(
         "model": "HRRR",
         "station": "KBTV",
         "init_time": "2027-01-01T00:00Z",
-        "forecast_hours": [{"forecast_hour": 0}],
+        "forecast_hours": [
+            {"forecast_hour": hour} for hour in range(MAX_PROFILE_HOURS)
+        ],
     }
 
-    def fetch_profile(_model: str, station: str) -> dict:
+    def fetch_profile(_model: str, station: str, _run: ModelRun) -> dict:
         if station == "KBTV":
             return fresh_profile
-        raise requests.ConnectionError("feed unavailable")
+        raise FileNotFoundError("forecast data unavailable")
 
     monkeypatch.setattr(update_bufkit_cache, "DATA_DIR", tmp_path)
     monkeypatch.setattr(update_bufkit_cache, "MANIFEST_PATH", manifest_path)
-    monkeypatch.setattr(update_bufkit_cache, "BUFKIT_MODELS", ("HRRR",))
+    monkeypatch.setattr(
+        update_bufkit_cache, "MODEL_CONFIG", {"HRRR": MODEL_CONFIG["HRRR"]}
+    )
     monkeypatch.setattr(
         update_bufkit_cache, "BUFKIT_STATIONS", ("KBTV", "KPBG")
     )
     monkeypatch.setattr(
-        update_bufkit_cache, "fetch_bufkit_profile", fetch_profile
+        update_bufkit_cache,
+        "resolve_latest_complete_run",
+        lambda _model: ModelRun(
+            "HRRR",
+            0,
+            datetime(2027, 1, 1),
+            datetime(2027, 1, 1),
+            MAX_PROFILE_HOURS,
+        ),
     )
+    monkeypatch.setattr(update_bufkit_cache, "browser_profile", fetch_profile)
     monkeypatch.setattr(
         update_bufkit_cache,
         "fetch_environmental_data",
@@ -118,9 +141,12 @@ def test_refresh_profile_cache_keeps_previous_feed_when_refresh_fails(
         profile for profile in manifest["profiles"] if profile["station"] == "KPBG"
     )
     assert cached_entry["stale"] is True
-    assert cached_entry["refresh_error"] == "feed unavailable"
+    assert cached_entry["refresh_error"] == "forecast data unavailable"
     assert (tmp_path / "profiles" / "hrrr" / "kbtv.json").is_file()
-    assert manifest["refresh_errors"] == ["HRRR KPBG: feed unavailable"]
+    assert manifest["models"] == ["HRRR"]
+    assert manifest["refresh_errors"] == [
+        "HRRR KPBG: forecast data unavailable"
+    ]
 
 
 def test_profiles_are_grouped_into_eight_six_hour_forecast_periods() -> None:
@@ -141,7 +167,7 @@ def test_run_fallback_detects_previous_eligible_cycle() -> None:
     def available(_model: str, candidate: datetime) -> bool:
         return candidate == previous
 
-    with patch("model_data.run_has_final_hour", side_effect=available):
+    with patch("model_data.run_has_complete_hours", side_effect=available):
         run = resolve_latest_run(
             "RAP",
             3,
@@ -154,6 +180,43 @@ def test_run_fallback_detects_previous_eligible_cycle() -> None:
     assert run.fell_back is True
 
 
+def test_latest_complete_run_only_checks_allowed_cycles() -> None:
+    requested = datetime(2027, 1, 1, 0)
+    previous = requested - timedelta(hours=6)
+
+    def available(_model: str, candidate: datetime) -> bool:
+        return candidate == previous
+
+    with patch("model_data.run_has_complete_hours", side_effect=available) as check:
+        run = resolve_latest_complete_run(
+            "HRRR", now=datetime(2027, 1, 1, 5)
+        )
+
+    attempted_runs = [call.args[1] for call in check.call_args_list]
+    assert attempted_runs == [requested, previous]
+    assert all(candidate.hour in MODEL_CONFIG["HRRR"]["cycles"] for candidate in attempted_runs)
+    assert run.init_time == previous
+    assert run.requested_cycle == requested.hour
+    assert run.fell_back is True
+
+
+def test_run_completeness_checks_every_hour_through_fh48() -> None:
+    with patch("model_data._herbie", return_value=Mock()) as herbie:
+        assert run_has_complete_hours("HRRR", datetime(2027, 1, 1))
+
+    assert [call.args[2] for call in herbie.call_args_list] == list(range(49))
+
+    def missing_intermediate_hour(
+        _model: str, _init: datetime, hour: int, _product: str
+    ) -> Mock | None:
+        return Mock() if hour != 17 else None
+
+    with patch("model_data._herbie", side_effect=missing_intermediate_hour) as herbie:
+        assert not run_has_complete_hours("HRRR", datetime(2027, 1, 1))
+
+    assert [call.args[2] for call in herbie.call_args_list] == list(range(18))
+
+
 def test_grib_models_require_complete_model_cycles() -> None:
     assert MODEL_CONFIG["RAP"]["cycles"] == [3, 9, 15, 21]
     assert MODEL_CONFIG["HRRR"]["cycles"] == [0, 6, 12, 18]
@@ -161,7 +224,7 @@ def test_grib_models_require_complete_model_cycles() -> None:
     assert {config["max_hour"] for config in MODEL_CONFIG.values()} == {48}
     assert "GFS" in MODEL_CONFIG
 
-    with patch("model_data.run_has_final_hour", return_value=False):
+    with patch("model_data.run_has_complete_hours", return_value=False):
         with pytest.raises(RuntimeError, match="No complete RAP run"):
             resolve_latest_run("RAP", 9, now=datetime(2026, 12, 19, 10))
 
@@ -224,7 +287,7 @@ def test_browser_profile_converts_grib_levels_to_frontend_schema() -> None:
         "omega": np.array([-0.1, 0, 0.1]) * units("Pa/s"),
     }
 
-    with patch("server.fetch_sounding_profile", return_value=sounding):
+    with patch("model_data.fetch_sounding_profile", return_value=sounding):
         profile = _browser_profile("RAP", "KBTV", run)
 
     assert profile["source"] == "Herbie (AWS GRIB)"

@@ -7,6 +7,12 @@ import {
 import {scorePeriod, threatLabel} from "./static_analysis.js";
 
 const USE_STATIC_PROFILE_CACHE = window.location.hostname === "robertdhaynes-debug.github.io";
+const STATIC_MODEL_CYCLES = {
+  GFS: [0, 6, 12, 18],
+  RAP: [3, 9, 15, 21],
+  HRRR: [0, 6, 12, 18],
+  RRFS: [0, 6, 12, 18],
+};
 const apiUrl = (path) => new URL(path, window.location.origin);
 const cacheUrl = (path) => new URL(`./data/bufkit/${path}`, import.meta.url);
 const checklistQuestions = JSON.parse(
@@ -119,9 +125,9 @@ function clearLoadedResults() {
   periods = emptyChecklistPeriods();
   currentResults = [];
   environmental = undefined;
-  answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
-  savedChecklistAnswers = undefined;
-  checklistSaveStatus.textContent = "Profile selection changed; save the checklist again for the next run.";
+  checklistSaveStatus.textContent = savedChecklistAnswers
+    ? "Checklist answers are preserved for this page session and will be applied to the next profile."
+    : "Checklist answers are preserved. Save them to apply them to the next profile.";
   updateLoadButtonState();
   renderChecklist();
   soundingContent.replaceChildren();
@@ -523,7 +529,7 @@ async function initialize() {
   renderChecklist();
   cycleField.hidden = USE_STATIC_PROFILE_CACHE;
   profileSourceNotice.textContent = USE_STATIC_PROFILE_CACHE
-    ? "GitHub Pages loads the latest cached BUFKIT profile for the selected model and location. Profile data is cached; results are decision support, not a forecast or warning."
+    ? "GitHub Pages loads the latest cached complete run from an allowed model cycle. Profile data is cached; results are decision support, not a forecast or warning."
     : "Choose a model, initialization cycle, and location. Only complete runs with at least 48 forecast hours are available; results are decision support, not a forecast or warning.";
 
   try {
@@ -538,24 +544,36 @@ async function initialize() {
     if (!availableModels.length || !options.stations?.length) {
       throw new Error("No model or station options are available.");
     }
+    const eligibleProfiles = USE_STATIC_PROFILE_CACHE
+      ? (options.profiles || []).filter((profile) => {
+        const initTime = new Date(profile.init_time);
+        const allowedCycles = options.model_cycles?.[profile.model]
+          || STATIC_MODEL_CYCLES[profile.model]
+          || [];
+        return Number(profile.forecast_hours) >= MAX_PROFILE_HOURS
+          && !Number.isNaN(initTime.getTime())
+          && allowedCycles.includes(initTime.getUTCHours());
+      })
+      : options.profiles;
+    const eligibleModels = new Set(eligibleProfiles?.map((profile) => profile.model) || []);
     const cachedModels = USE_STATIC_PROFILE_CACHE
-      ? availableModels.filter((model) => options.profiles.some((profile) => profile.model === model))
+      ? availableModels.filter((model) => eligibleModels.has(model))
       : availableModels;
     if (!cachedModels.length) {
-      throw new Error("No cached BUFKIT profiles are available. Run the manual Refresh BUFKIT profile cache workflow in GitHub Actions.");
+      throw new Error("No complete profile cache is available for an allowed model cycle. Run the Refresh model-profile cache workflow in GitHub Actions.");
     }
-    config = {...config, ...options};
+    config = {...config, ...options, profiles: eligibleProfiles};
     fillSelect(modelSelect, cachedModels);
     modelSelect.disabled = false;
     stationSelect.disabled = false;
     updateStations();
     if (USE_STATIC_PROFILE_CACHE) {
       const refreshedAt = new Date(options.generated_at).toLocaleString();
-      const staleCount = options.profiles.filter((profile) => profile.stale).length;
+      const staleCount = eligibleProfiles.filter((profile) => profile.stale).length;
       const staleNotice = staleCount
         ? ` ${staleCount} profile(s) could not be refreshed and may be stale.`
         : "";
-      profileStatus.textContent = `Cached BUFKIT data refreshed ${refreshedAt}. Select a model/location and click “Load profile and calculate.”${staleNotice}`;
+      profileStatus.textContent = `Cached model profiles refreshed ${refreshedAt}. Select a model/location and click “Load profile and calculate.”${staleNotice}`;
     } else {
       profileStatus.textContent = "Options ready. Save the checklist, select a model, cycle, and location, then load the profile to display its sounding parameters.";
     }

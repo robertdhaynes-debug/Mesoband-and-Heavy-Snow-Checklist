@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -94,26 +95,18 @@ def _herbie(model: str, init_time: datetime, forecast_hour: int, product: str) -
     )
 
 
-def run_has_final_hour(model: str, init_time: datetime) -> bool:
+def run_has_complete_hours(model: str, init_time: datetime) -> bool:
     config = MODEL_CONFIG[model]
-    candidate = _herbie(
-        model,
-        init_time,
-        config["max_hour"],
-        config["pressure_product"],
-    )
-    if not candidate:
-        return False
     surface_product = config.get("surface_product")
-    if surface_product:
-        return bool(
-            _herbie(
-                model,
-                init_time,
-                config["max_hour"],
-                surface_product,
-            )
-        )
+    for forecast_hour in range(config["max_hour"] + 1):
+        if not _herbie(
+            model, init_time, forecast_hour, config["pressure_product"]
+        ):
+            return False
+        if surface_product and not _herbie(
+            model, init_time, forecast_hour, surface_product
+        ):
+            return False
     return True
 
 
@@ -138,7 +131,7 @@ def resolve_latest_run(
 
     for offset in range(0, max_lookback_hours + 1, 6):
         candidate_time = selected - timedelta(hours=offset)
-        if run_has_final_hour(model, candidate_time):
+        if run_has_complete_hours(model, candidate_time):
             return ModelRun(
                 model=model,
                 requested_cycle=requested_cycle,
@@ -150,6 +143,45 @@ def resolve_latest_run(
     raise RuntimeError(
         f"No complete {model} run found for requested cycle {requested_cycle:02d}Z "
         f"within the previous {max_lookback_hours} hours."
+    )
+
+
+def resolve_latest_complete_run(
+    model: str,
+    now: datetime | None = None,
+    max_lookback_hours: int = 72,
+) -> ModelRun:
+    if model not in MODEL_CONFIG:
+        raise ValueError(f"Unsupported model: {model}")
+    config = MODEL_CONFIG[model]
+    now_utc = _utc_naive(now or datetime.now(timezone.utc))
+    latest_cycle = max(
+        (
+            now_utc.replace(hour=cycle, minute=0, second=0, microsecond=0)
+            for cycle in config["cycles"]
+            if cycle <= now_utc.hour
+        ),
+        default=None,
+    )
+    if latest_cycle is None:
+        latest_cycle = now_utc.replace(
+            hour=max(config["cycles"]), minute=0, second=0, microsecond=0
+        ) - timedelta(days=1)
+
+    for offset in range(0, max_lookback_hours + 1, 6):
+        candidate_time = latest_cycle - timedelta(hours=offset)
+        if run_has_complete_hours(model, candidate_time):
+            return ModelRun(
+                model=model,
+                requested_cycle=latest_cycle.hour,
+                requested_init_time=latest_cycle,
+                init_time=candidate_time,
+                max_hour=config["max_hour"],
+            )
+
+    raise RuntimeError(
+        f"No complete {model} run found in an allowed cycle within the previous "
+        f"{max_lookback_hours} hours."
     )
 
 
@@ -344,3 +376,66 @@ def fetch_sounding_profile(
         "v": v_wind[order] * units("m/s"),
         "omega": omega[order] * units("Pa/s"),
     }
+
+
+def browser_profile(model: str, station: str, run: ModelRun) -> dict[str, Any]:
+    forecasts = []
+    last_profile_hour = min(run.max_hour, MAX_PROFILE_HOURS - 1)
+    for forecast_hour in range(last_profile_hour + 1):
+        profile = fetch_sounding_profile(
+            model, run.init_time, forecast_hour, station
+        )
+        pressure = profile["p"].to("hPa").magnitude
+        height = profile["z"].to("meter").magnitude
+        temperature = profile["T"].to("degC").magnitude
+        dewpoint = profile["Td"].to("degC").magnitude
+        u_wind = profile["u"].to("m/s").magnitude
+        v_wind = profile["v"].to("m/s").magnitude
+        omega = profile["omega"].to("Pa/s").magnitude
+        levels = []
+        for index in range(len(pressure)):
+            speed = math.hypot(float(u_wind[index]), float(v_wind[index])) * 1.943844492
+            direction = (
+                math.degrees(
+                    math.atan2(-float(u_wind[index]), -float(v_wind[index]))
+                )
+                + 360
+            ) % 360
+            levels.append(
+                {
+                    "pressure_hpa": _json_number(pressure[index]),
+                    "height_m": _json_number(height[index]),
+                    "temperature_c": _json_number(temperature[index]),
+                    "dewpoint_c": _json_number(dewpoint[index]),
+                    "wind_speed_kt": _json_number(speed),
+                    "wind_direction_deg": _json_number(direction),
+                    "omega_pa_s": _json_number(omega[index]),
+                }
+            )
+        valid_time = run.init_time + timedelta(hours=forecast_hour)
+        forecasts.append(
+            {
+                "forecast_hour": forecast_hour,
+                "valid_time": valid_time.replace(tzinfo=timezone.utc)
+                .isoformat(timespec="minutes")
+                .replace("+00:00", "Z"),
+                "levels": levels,
+            }
+        )
+
+    return {
+        "model": model,
+        "station": station,
+        "init_time": run.init_time.replace(tzinfo=timezone.utc)
+        .isoformat(timespec="minutes")
+        .replace("+00:00", "Z"),
+        "requested_cycle": run.requested_cycle,
+        "fell_back": run.fell_back,
+        "source": "Herbie (AWS GRIB)",
+        "forecast_hours": forecasts,
+    }
+
+
+def _json_number(value: Any) -> float | None:
+    number = float(value)
+    return number if math.isfinite(number) else None

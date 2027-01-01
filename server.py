@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import threading
 import time
 import uuid
@@ -32,6 +31,7 @@ from model_data import (
     MAX_PROFILE_HOURS,
     ModelRun,
     STATIONS,
+    browser_profile,
     build_synoptic_periods,
     fetch_sounding_profile,
     resolve_latest_run,
@@ -163,70 +163,8 @@ def _aggregate_period_metrics(
     return metrics
 
 
-def _json_number(value: Any) -> float | None:
-    number = float(value)
-    return number if math.isfinite(number) else None
-
-
 def _browser_profile(model: str, station: str, run: ModelRun) -> dict[str, Any]:
-    forecasts = []
-    last_profile_hour = min(run.max_hour, MAX_PROFILE_HOURS - 1)
-    for forecast_hour in range(last_profile_hour + 1):
-        profile = fetch_sounding_profile(
-            model, run.init_time, forecast_hour, station
-        )
-        pressure = profile["p"].to("hPa").magnitude
-        height = profile["z"].to("meter").magnitude
-        temperature = profile["T"].to("degC").magnitude
-        dewpoint = profile["Td"].to("degC").magnitude
-        u_wind = profile["u"].to("m/s").magnitude
-        v_wind = profile["v"].to("m/s").magnitude
-        omega = profile["omega"].to("Pa/s").magnitude
-        levels = []
-        for index in range(len(pressure)):
-            speed = (
-                math.hypot(float(u_wind[index]), float(v_wind[index]))
-                * 1.943844492
-            )
-            direction = (
-                math.degrees(
-                    math.atan2(-float(u_wind[index]), -float(v_wind[index]))
-                )
-                + 360
-            ) % 360
-            levels.append(
-                {
-                    "pressure_hpa": _json_number(pressure[index]),
-                    "height_m": _json_number(height[index]),
-                    "temperature_c": _json_number(temperature[index]),
-                    "dewpoint_c": _json_number(dewpoint[index]),
-                    "wind_speed_kt": _json_number(speed),
-                    "wind_direction_deg": _json_number(direction),
-                    "omega_pa_s": _json_number(omega[index]),
-                }
-            )
-        valid_time = run.init_time + timedelta(hours=forecast_hour)
-        forecasts.append(
-            {
-                "forecast_hour": forecast_hour,
-                "valid_time": valid_time.replace(tzinfo=timezone.utc)
-                .isoformat(timespec="minutes")
-                .replace("+00:00", "Z"),
-                "levels": levels,
-            }
-        )
-
-    return {
-        "model": model,
-        "station": station,
-        "init_time": run.init_time.replace(tzinfo=timezone.utc)
-        .isoformat(timespec="minutes")
-        .replace("+00:00", "Z"),
-        "requested_cycle": run.requested_cycle,
-        "fell_back": run.fell_back,
-        "source": "Herbie (AWS GRIB)",
-        "forecast_hours": forecasts,
-    }
+    return browser_profile(model, station, run)
 
 
 def _run_analysis(

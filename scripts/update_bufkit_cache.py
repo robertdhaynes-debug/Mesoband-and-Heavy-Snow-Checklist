@@ -14,8 +14,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from analysis import CATEGORIES, CHECKLIST_QUESTIONS, METRIC_GROUPS
-from bufkit_data import BUFKIT_MODELS, BUFKIT_STATIONS, fetch_bufkit_profile
+from bufkit_data import BUFKIT_STATIONS
 from environmental_data import fetch_environmental_data
+from model_data import (
+    MAX_PROFILE_HOURS,
+    MODEL_CONFIG,
+    ModelRun,
+    browser_profile,
+    resolve_latest_complete_run,
+)
 
 
 DATA_DIR = ROOT / "data" / "bufkit"
@@ -59,31 +66,82 @@ def _previous_profiles() -> dict[tuple[str, str], dict[str, Any]]:
     }
 
 
+def _cached_profile_is_complete(path: Path, model: str) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        init_time = datetime.fromisoformat(
+            profile["init_time"].replace("Z", "+00:00")
+        )
+        forecast_hours = [
+            int(item["forecast_hour"]) for item in profile["forecast_hours"]
+        ]
+    except (KeyError, TypeError, ValueError):
+        return False
+    expected_hours = set(range(MAX_PROFILE_HOURS))
+    return (
+        init_time.hour in MODEL_CONFIG[model]["cycles"]
+        and expected_hours.issubset(forecast_hours)
+    )
+
+
+def _reuse_previous_profile(
+    profiles: list[dict[str, Any]],
+    previous: dict[tuple[str, str], dict[str, Any]],
+    model: str,
+    station: str,
+    profile_path: Path,
+    error: str,
+) -> None:
+    cached = previous.get((model, station))
+    if cached and _cached_profile_is_complete(profile_path, model):
+        profiles.append(
+            {
+                **cached,
+                "stale": True,
+                "refresh_error": error,
+            }
+        )
+
+
 def refresh_profiles() -> dict[str, Any]:
     previous = _previous_profiles()
     profiles = []
     errors = []
     refreshed_count = 0
 
-    for model in BUFKIT_MODELS:
+    for model in MODEL_CONFIG:
+        try:
+            run = resolve_latest_complete_run(model)
+        except (FileNotFoundError, RuntimeError, ValueError, requests.RequestException) as exc:
+            message = f"{model}: {exc}"
+            errors.append(message)
+            logger.warning("Unable to find a complete run: %s", message)
+            for station in BUFKIT_STATIONS:
+                relative_path = Path("profiles") / model.lower() / f"{station.lower()}.json"
+                _reuse_previous_profile(
+                    profiles,
+                    previous,
+                    model,
+                    station,
+                    DATA_DIR / relative_path,
+                    str(exc),
+                )
+            continue
+
         for station in BUFKIT_STATIONS:
             relative_path = Path("profiles") / model.lower() / f"{station.lower()}.json"
             profile_path = DATA_DIR / relative_path
             try:
-                profile = fetch_bufkit_profile(model, station)
-            except (requests.RequestException, ValueError) as exc:
+                profile = browser_profile(model, station, run)
+            except (FileNotFoundError, RuntimeError, ValueError, requests.RequestException) as exc:
                 message = f"{model} {station}: {exc}"
                 errors.append(message)
                 logger.warning("Unable to refresh %s", message)
-                cached = previous.get((model, station))
-                if cached and profile_path.is_file():
-                    profiles.append(
-                        {
-                            **cached,
-                            "stale": True,
-                            "refresh_error": str(exc),
-                        }
-                    )
+                _reuse_previous_profile(
+                    profiles, previous, model, station, profile_path, str(exc)
+                )
                 continue
 
             _write_json(profile_path, profile)
@@ -93,6 +151,7 @@ def refresh_profiles() -> dict[str, Any]:
                     "model": model,
                     "station": station,
                     "init_time": profile["init_time"],
+                    "cycle": run.init_time.hour,
                     "forecast_hours": len(profile["forecast_hours"]),
                     "profile_url": relative_path.as_posix(),
                     "updated_at": _utc_now(),
@@ -112,7 +171,10 @@ def refresh_profiles() -> dict[str, Any]:
 
     manifest = {
         "generated_at": _utc_now(),
-        "models": list(BUFKIT_MODELS),
+        "models": sorted({profile["model"] for profile in profiles}),
+        "model_cycles": {
+            model: config["cycles"] for model, config in MODEL_CONFIG.items()
+        },
         "stations": list(BUFKIT_STATIONS),
         "questions": CHECKLIST_QUESTIONS,
         "categories": CATEGORIES,
