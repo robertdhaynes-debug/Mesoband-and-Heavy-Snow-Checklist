@@ -99,26 +99,49 @@ function makeElement(tag, text, className) {
 
 function renderChecklist() {
   checklistContent.replaceChildren();
+  const wrap = makeElement("div", undefined, "checklist-wrap");
+  wrap.setAttribute("role", "region");
+  wrap.setAttribute("aria-label", "Checklist questions by forecast period");
+  wrap.tabIndex = 0;
+  const table = makeElement("table", undefined, "checklist-table");
+  const head = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  const questionHeader = makeElement("th", "Checklist statement");
+  questionHeader.scope = "col";
+  headerRow.append(questionHeader);
   for (const period of periods) {
-    const section = makeElement("section", undefined, "period");
-    section.append(makeElement("h3", period.label));
-    for (const [index, question] of Object.keys(config.questions).entries()) {
-      const row = makeElement("div", undefined, "question");
+    const header = makeElement("th", period.label.split(" (")[0]);
+    header.scope = "col";
+    header.title = period.label;
+    headerRow.append(header);
+  }
+  head.append(headerRow);
+  table.append(head);
+  const body = document.createElement("tbody");
+  for (const [index, question] of Object.keys(config.questions).entries()) {
+    const row = document.createElement("tr");
+    const label = makeElement("th", question);
+    label.scope = "row";
+    row.append(label);
+    for (const period of periods) {
+      const cell = document.createElement("td");
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.id = `answer-${period.key}-${index}`;
       checkbox.checked = Boolean(answers[period.key]?.[question]);
+      checkbox.setAttribute("aria-label", `${question}: ${period.label}`);
       checkbox.addEventListener("change", () => {
         answers[period.key][question] = checkbox.checked;
         renderResults();
       });
-      const label = makeElement("label", question);
-      label.htmlFor = checkbox.id;
-      row.append(checkbox, label);
-      section.append(row);
+      cell.append(checkbox);
+      row.append(cell);
     }
-    checklistContent.append(section);
+    body.append(row);
   }
+  table.append(body);
+  wrap.append(table);
+  checklistContent.append(wrap);
 }
 
 function appendThreatSummary(parent, result) {

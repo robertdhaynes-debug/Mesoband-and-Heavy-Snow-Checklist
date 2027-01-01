@@ -28,9 +28,14 @@
     .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .5rem 1rem; }
     .status { min-height: 1.5rem; color: #405967; }
     .notice { background: #fff7e6; border-left: 4px solid #d99a25; padding: .8rem 1rem; }
-    .question { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr); align-items: start; gap: .75rem; padding: .65rem 0; border-bottom: 1px solid #edf1f3; }
-    .question label { font-weight: 400; margin: 0; }
-    .question input[type="checkbox"] { width: 1.1rem; height: 1.1rem; margin: .15rem 0 0; accent-color: #176b87; }
+    .checklist-wrap { max-width: 100%; overflow: auto; }
+    .checklist-table { width: max-content; min-width: 100%; }
+    .checklist-table th:first-child { min-width: min(28rem, 55vw); max-width: 38rem; }
+    .checklist-table th:not(:first-child), .checklist-table td { min-width: 4.5rem; text-align: center; }
+    .checklist-table thead th { position: sticky; top: 0; z-index: 1; }
+    .checklist-table th:first-child { position: sticky; left: 0; z-index: 2; }
+    .checklist-table tbody th { background: white; font-weight: 400; }
+    .checklist-table input[type="checkbox"] { width: 1.1rem; height: 1.1rem; accent-color: #176b87; }
     .threat-list { display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; list-style: none; }
     .threat-list li { background: #edf4f7; border-radius: 5px; padding: .4rem .65rem; }
     .table-wrap { overflow-x: auto; }
@@ -61,7 +66,7 @@
 
     <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab">
       <h2>Checklist by forecast-hour period</h2>
-      <p>Each six-hour forecast range has its own answers. All statements start false. Check a box to mark it true; leave it unchecked to keep it false. Answers contribute to the mesoband threat scores.</p>
+      <p>Each statement appears once; each column is a six-hour forecast range. All answers start false. Check a box to mark that statement true for that range; leave it unchecked to keep it false. Answers contribute to the mesoband threat scores.</p>
       <div id="checklist-content" class="status" role="status" aria-live="polite">Loading the true/false checklist statements…</div>
     </section>
 
