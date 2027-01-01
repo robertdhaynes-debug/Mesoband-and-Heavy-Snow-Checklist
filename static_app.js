@@ -9,6 +9,7 @@ const API_ORIGIN = window.location.hostname === "robertdhaynes-debug.github.io"
   ? "https://mesoband-snowfall-checklist.onrender.com"
   : window.location.origin;
 const apiUrl = (path) => new URL(path, API_ORIGIN);
+const CHECKLIST_URL = new URL("./checklist.json", import.meta.url);
 const modelSelect = document.querySelector("#model");
 const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
@@ -339,21 +340,29 @@ downloadButton.addEventListener("click", downloadCsv);
 
 async function initialize() {
   try {
-    config = await fetchJson(apiUrl("/api/bufkit/options"));
-    if (!config.models?.length || !config.stations?.length) {
-      throw new Error("No BUFKIT model or station options are available.");
-    }
-    fillSelect(modelSelect, config.models);
-    modelSelect.disabled = false;
-    stationSelect.disabled = false;
+    config = await fetchJson(CHECKLIST_URL);
     periods = emptyChecklistPeriods();
     answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
     renderChecklist();
+  } catch (error) {
+    profileStatus.textContent = `Unable to load checklist statements: ${error.message}`;
+    checklistContent.textContent = `Unable to load checklist statements: ${error.message}`;
+    return;
+  }
+
+  try {
+    const options = await fetchJson(apiUrl("/api/bufkit/options"));
+    if (!options.models?.length || !options.stations?.length) {
+      throw new Error("No BUFKIT model or station options are available.");
+    }
+    config = {...config, ...options};
+    fillSelect(modelSelect, options.models);
+    modelSelect.disabled = false;
+    stationSelect.disabled = false;
     updateStations();
     profileStatus.textContent = "Options ready. Sounding data is fetched only after you select a model/location and click “Load profile and calculate.”";
   } catch (error) {
     profileStatus.textContent = `Unable to load BUFKIT options: ${error.message}`;
-    checklistContent.textContent = `Unable to load checklist statements: ${error.message}`;
   }
 }
 
