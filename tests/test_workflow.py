@@ -1,4 +1,7 @@
+import json
+import re
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -32,6 +35,19 @@ from server import (
     job_status,
     submit_job,
 )
+
+
+def test_embedded_checklist_questions_match_scoring_data() -> None:
+    page = Path(__file__).resolve().parents[1] / "index.html"
+    html = page.read_text(encoding="utf-8")
+    match = re.search(
+        r'<script id="checklist-questions" type="application/json">\s*(.*?)\s*</script>',
+        html,
+        re.DOTALL,
+    )
+
+    assert match is not None
+    assert json.loads(match.group(1)) == list(CHECKLIST_QUESTIONS)
 
 
 def test_bufkit_options_allow_the_github_pages_origin() -> None:

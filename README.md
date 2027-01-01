@@ -1,6 +1,6 @@
 # Mesoband-and-Heavy-Snow-Checklist
 
-A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The HTML interface loads checklist questions from `checklist.json`, which is also used by the Python service for scoring. It requests model/location options and the selected BUFKIT profile from the Python service; the profile is parsed only after the user clicks **Load profile and calculate**. Sounding parameters and threat scores are calculated in the browser.
+A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The checklist statements are embedded in the HTML so they display without a network request; `checklist.json` holds their category mappings for Python scoring. The page requests model/location options and the selected BUFKIT profile from the Python service; the profile is parsed only after the user clicks **Load profile and calculate**. Sounding parameters and threat scores are calculated in the browser.
 
 ## Run locally
 

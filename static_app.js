@@ -9,7 +9,9 @@ const API_ORIGIN = window.location.hostname === "robertdhaynes-debug.github.io"
   ? "https://mesoband-snowfall-checklist.onrender.com"
   : window.location.origin;
 const apiUrl = (path) => new URL(path, API_ORIGIN);
-const CHECKLIST_URL = new URL("./checklist.json", import.meta.url);
+const checklistQuestions = JSON.parse(
+  document.querySelector("#checklist-questions").textContent,
+);
 const modelSelect = document.querySelector("#model");
 const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
@@ -339,16 +341,13 @@ loadButton.addEventListener("click", loadSelectedProfile);
 downloadButton.addEventListener("click", downloadCsv);
 
 async function initialize() {
-  try {
-    config = await fetchJson(CHECKLIST_URL);
-    periods = emptyChecklistPeriods();
-    answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
-    renderChecklist();
-  } catch (error) {
-    profileStatus.textContent = `Unable to load checklist statements: ${error.message}`;
-    checklistContent.textContent = `Unable to load checklist statements: ${error.message}`;
-    return;
-  }
+  config = {
+    categories: [],
+    questions: Object.fromEntries(checklistQuestions.map((question) => [question, []])),
+  };
+  periods = emptyChecklistPeriods();
+  answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
+  renderChecklist();
 
   try {
     const options = await fetchJson(apiUrl("/api/bufkit/options"));

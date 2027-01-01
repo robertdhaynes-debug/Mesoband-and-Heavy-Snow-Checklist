@@ -52,7 +52,6 @@ _HTML_PATH = Path(__file__).resolve().with_name("index.html")
 _STATIC_ASSETS = {
     name: Path(__file__).resolve().with_name(name)
     for name in (
-        "checklist.json",
         "static_app.js",
         "static_analysis.js",
         "static_calculations.js",
