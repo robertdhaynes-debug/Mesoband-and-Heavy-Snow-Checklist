@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 import requests
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, StrictBool
 from starlette.concurrency import run_in_threadpool
@@ -37,6 +38,11 @@ from model_data import (
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="Mesoband Snowfall Checklist")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://robertdhaynes-debug.github.io"],
+    allow_methods=["GET"],
+)
 _executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="snowfall-profile")
 _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()

@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import pytest
 from fastapi import HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
 from bufkit_data import parse_bufkit
@@ -24,12 +25,26 @@ from server import (
     _jobs,
     _jobs_lock,
     _run_analysis,
+    app,
     AnalysisRequest,
     bufkit_options,
     bufkit_profile,
     job_status,
     submit_job,
 )
+
+
+def test_bufkit_options_allow_the_github_pages_origin() -> None:
+    cors = next(
+        middleware
+        for middleware in app.user_middleware
+        if middleware.cls is CORSMiddleware
+    )
+
+    assert cors.kwargs["allow_origins"] == [
+        "https://robertdhaynes-debug.github.io"
+    ]
+    assert cors.kwargs["allow_methods"] == ["GET"]
 
 
 def test_rap_periods_start_with_partial_three_hour_window() -> None:

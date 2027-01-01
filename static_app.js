@@ -5,7 +5,10 @@ import {
 } from "./static_calculations.js";
 import {scorePeriod, threatLabel} from "./static_analysis.js";
 
-const OPTIONS_URL = new URL("/api/bufkit/options", window.location.origin);
+const API_ORIGIN = window.location.hostname === "robertdhaynes-debug.github.io"
+  ? "https://mesoband-snowfall-checklist.onrender.com"
+  : window.location.origin;
+const apiUrl = (path) => new URL(path, API_ORIGIN);
 const modelSelect = document.querySelector("#model");
 const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
@@ -255,7 +258,7 @@ async function loadSelectedProfile() {
   resultsContent.replaceChildren();
   downloadButton.hidden = true;
   try {
-    const profileUrl = new URL("/api/bufkit/profile", window.location.origin);
+    const profileUrl = apiUrl("/api/bufkit/profile");
     profileUrl.searchParams.set("model", modelSelect.value);
     profileUrl.searchParams.set("station", stationSelect.value);
     const response = await fetchJson(profileUrl);
@@ -336,7 +339,7 @@ downloadButton.addEventListener("click", downloadCsv);
 
 async function initialize() {
   try {
-    config = await fetchJson(OPTIONS_URL);
+    config = await fetchJson(apiUrl("/api/bufkit/options"));
     if (!config.models?.length || !config.stations?.length) {
       throw new Error("No BUFKIT model or station options are available.");
     }

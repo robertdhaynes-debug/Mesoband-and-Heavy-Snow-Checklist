@@ -19,11 +19,12 @@ The available model/location list is intentionally limited to the entries config
 
 ## Share the website
 
-The HTML page and its data API are served by the Python backend. A static GitHub Pages copy cannot call this app's same-origin API. This repository includes a Render Blueprint in `render.yaml`:
+The HTML page and its data API are served by the Python backend. The GitHub Pages frontend sends API requests to the Render service; the backend allows requests from this site's GitHub Pages origin. This repository includes a Render Blueprint in `render.yaml`:
 
 1. In Render, create a new Blueprint and connect this repository.
 2. Deploy the `mesoband-snowfall-checklist` web service described by `render.yaml`.
-3. Open the service's `onrender.com` URL and share that URL with users.
+3. The service name in `render.yaml` gives it the `mesoband-snowfall-checklist.onrender.com` URL used by the GitHub Pages frontend. If Render assigns a different URL, update `API_ORIGIN` in `static_app.js` to match.
+4. Share either the service's `onrender.com` URL or the GitHub Pages site. The backend must be deployed for either frontend to load options or profiles.
 
 The Blueprint configures deployment but does not deploy automatically. Render's free web-service plan may spin down when idle, so the first request after inactivity can take longer. No BUFKIT profiles or user answers are persisted by the app. For frequent use, configure request-rate limits. The service has no user accounts; anyone with its URL can use it.
 
