@@ -1,6 +1,6 @@
 # Mesoband-and-Heavy-Snow-Checklist
 
-A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The checklist statements are embedded in the HTML so they display without a network request; `checklist.json` holds their category mappings for Python scoring. The page requests model/location options and the selected BUFKIT profile from the Python service; the profile is parsed only after the user clicks **Load profile and calculate**. Sounding parameters and threat scores are calculated in the browser.
+A browser-based checklist and sounding tool for assessing potential heavy snow and mesoscale snow bands. The checklist statements are embedded in the HTML; `checklist.json` holds their category mappings for scoring. On GitHub Pages, model/location options and BUFKIT profiles are loaded from a static cache refreshed manually with GitHub Actions. When run locally, the Python service fetches the selected profile on demand. Sounding parameters and threat scores are calculated in the browser.
 
 ## Run locally
 
@@ -19,14 +19,9 @@ The available model/location list is intentionally limited to the entries config
 
 ## Share the website
 
-The HTML page and its data API are served by the Python backend. The GitHub Pages frontend sends API requests to the Render service; the backend allows requests from this site's GitHub Pages origin. This repository includes a Render Blueprint in `render.yaml`:
+The GitHub Pages site loads cached BUFKIT profiles from static JSON files in `data/bufkit`; it does not require a hosted API service or a Render account. To refresh the cache, open this repository's **Actions** tab, select **Refresh BUFKIT profile cache**, and choose **Run workflow**. The manual workflow fetches all supported model/location pairs, keeps prior cached profiles when an upstream feed is temporarily unavailable, and publishes successful updates through GitHub Pages. No scheduled runs are configured, so the cache changes only when you run this workflow.
 
-1. In Render, create a new Blueprint and connect this repository.
-2. Deploy the `mesoband-snowfall-checklist` web service described by `render.yaml`.
-3. The service name in `render.yaml` gives it the `mesoband-snowfall-checklist.onrender.com` URL used by the GitHub Pages frontend. If Render assigns a different URL, update `API_ORIGIN` in `static_app.js` to match.
-4. Share either the service's `onrender.com` URL or the GitHub Pages site. The backend must be deployed for either frontend to load options or profiles.
-
-The Blueprint configures deployment but does not deploy automatically. Render's free web-service plan may spin down when idle, so the first request after inactivity can take longer. No BUFKIT profiles or user answers are persisted by the app. For frequent use, configure request-rate limits. The service has no user accounts; anyone with its URL can use it.
+The local Python app continues to fetch profiles on demand. No BUFKIT profiles or user answers are persisted by that local service.
 
 ## Analysis and data limitations
 

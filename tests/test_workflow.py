@@ -6,8 +6,8 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
+import requests
 from fastapi import HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
 from bufkit_data import parse_bufkit
@@ -23,12 +23,12 @@ from analysis import (
 )
 from metpy.units import units
 from model_data import ModelRun, build_synoptic_periods, resolve_latest_run
+from scripts import update_bufkit_cache
 from server import (
     _aggregate_period_metrics,
     _jobs,
     _jobs_lock,
     _run_analysis,
-    app,
     AnalysisRequest,
     bufkit_options,
     bufkit_profile,
@@ -50,17 +50,67 @@ def test_embedded_checklist_questions_match_scoring_data() -> None:
     assert json.loads(match.group(1)) == list(CHECKLIST_QUESTIONS)
 
 
-def test_bufkit_options_allow_the_github_pages_origin() -> None:
-    cors = next(
-        middleware
-        for middleware in app.user_middleware
-        if middleware.cls is CORSMiddleware
+def test_refresh_profile_cache_keeps_previous_feed_when_refresh_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manifest_path = tmp_path / "manifest.json"
+    profile_path = tmp_path / "profiles" / "hrrr" / "kpbg.json"
+    profile_path.parent.mkdir(parents=True)
+    profile_path.write_text('{"cached":true}', encoding="utf-8")
+    manifest_path.write_text(
+        json.dumps(
+            {
+                "profiles": [
+                    {
+                        "model": "HRRR",
+                        "station": "KPBG",
+                        "init_time": "2026-12-31T12:00Z",
+                        "forecast_hours": 48,
+                        "profile_url": "profiles/hrrr/kpbg.json",
+                        "updated_at": "2026-12-31T12:00:00Z",
+                        "stale": False,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    fresh_profile = {
+        "model": "HRRR",
+        "station": "KBTV",
+        "init_time": "2027-01-01T00:00Z",
+        "forecast_hours": [{"forecast_hour": 0}],
+    }
+
+    def fetch_profile(_model: str, station: str) -> dict:
+        if station == "KBTV":
+            return fresh_profile
+        raise requests.ConnectionError("feed unavailable")
+
+    monkeypatch.setattr(update_bufkit_cache, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(update_bufkit_cache, "MANIFEST_PATH", manifest_path)
+    monkeypatch.setattr(update_bufkit_cache, "BUFKIT_MODELS", ("HRRR",))
+    monkeypatch.setattr(
+        update_bufkit_cache, "BUFKIT_STATIONS", ("KBTV", "KPBG")
+    )
+    monkeypatch.setattr(
+        update_bufkit_cache, "fetch_bufkit_profile", fetch_profile
+    )
+    monkeypatch.setattr(
+        update_bufkit_cache,
+        "fetch_environmental_data",
+        lambda: {"froude": {"records": []}, "lakes": []},
     )
 
-    assert cors.kwargs["allow_origins"] == [
-        "https://robertdhaynes-debug.github.io"
-    ]
-    assert cors.kwargs["allow_methods"] == ["GET"]
+    manifest = update_bufkit_cache.refresh_profiles()
+
+    cached_entry = next(
+        profile for profile in manifest["profiles"] if profile["station"] == "KPBG"
+    )
+    assert cached_entry["stale"] is True
+    assert cached_entry["refresh_error"] == "feed unavailable"
+    assert (tmp_path / "profiles" / "hrrr" / "kbtv.json").is_file()
+    assert manifest["refresh_errors"] == ["HRRR KPBG: feed unavailable"]
 
 
 def test_rap_periods_start_with_partial_three_hour_window() -> None:
