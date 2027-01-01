@@ -19,6 +19,8 @@ const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
 const profileStatus = document.querySelector("#profile-status");
 const runSummary = document.querySelector("#run-summary");
+const soundingReport = document.querySelector("#sounding-report");
+const soundingContent = document.querySelector("#sounding-content");
 const checklistContent = document.querySelector("#checklist-content");
 const resultStatus = document.querySelector("#result-status");
 const resultsContent = document.querySelector("#results-content");
@@ -105,6 +107,8 @@ function clearLoadedResults() {
   environmental = undefined;
   answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
   renderChecklist();
+  soundingContent.replaceChildren();
+  soundingReport.hidden = true;
   resultsContent.replaceChildren();
   resultStatus.textContent = "Load a selected profile to calculate its results.";
   downloadButton.hidden = true;
@@ -213,7 +217,7 @@ function appendThreatSummary(parent, result) {
 function appendMetricTable(parent, result) {
   const details = document.createElement("details");
   details.open = false;
-  details.append(makeElement("summary", "Hourly and period atmospheric variables"));
+  details.append(makeElement("summary", "All sounding calculations and hourly values"));
   const wrap = makeElement("div", undefined, "table-wrap");
   const table = document.createElement("table");
   const head = document.createElement("thead");
@@ -224,6 +228,7 @@ function appendMetricTable(parent, result) {
   table.append(head);
   const body = document.createElement("tbody");
   for (const [group, metricNames] of Object.entries(config.metric_groups)) {
+    if (group === "Orographic and Lake Context") continue;
     const groupRow = document.createElement("tr");
     groupRow.className = "group";
     const groupHead = makeElement("th", group);
@@ -246,6 +251,49 @@ function appendMetricTable(parent, result) {
   parent.append(details);
 }
 
+function appendSoundingHighlights(parent, result) {
+  const highlights = [
+    ["Surface temperature (°F)", "Surface Temperature (degF)", 1],
+    ["Surface wet-bulb (°F)", "Surface Wet-Bulb (degF)", 1],
+    ["Wet-bulb zero (ft AGL)", "0°C Wet-Bulb Isotherm Height (ft AGL)", 0],
+    ["DGZ depth (ft)", "Dendritic Growth Layer Depth (ft)", 0],
+    ["DGZ mean RH (%)", "DGZ Layer Mean RH (%)", 0],
+    ["DGZ omega (Pa/s)", "DGZ Omega", 2],
+    ["Precipitable water (in)", "Precipitable Water (inches)", 2],
+    ["MUCAPE (J/kg)", "MUCAPE (full profile) (J/kg)", 0],
+  ];
+  const grid = makeElement("div", undefined, "sounding-highlights");
+  for (const [label, metric, digits] of highlights) {
+    const card = makeElement("div", undefined, "sounding-highlight");
+    card.append(
+      makeElement("span", label),
+      makeElement("strong", formatNumber(result.analysis.metrics[metric], digits)),
+    );
+    grid.append(card);
+  }
+  parent.append(grid);
+}
+
+function renderSoundingReport() {
+  soundingContent.replaceChildren();
+  if (!currentResults.length) {
+    soundingReport.hidden = true;
+    return;
+  }
+  for (const result of currentResults) {
+    const section = makeElement("section", undefined, "sounding-period");
+    section.append(makeElement("h4", result.label));
+    section.append(makeElement(
+      "p",
+      `Valid ${result.valid_start} through ${result.valid_end} · ${result.forecast_hours.length} hourly samples`,
+    ));
+    appendSoundingHighlights(section, result);
+    appendMetricTable(section, result);
+    soundingContent.append(section);
+  }
+  soundingReport.hidden = false;
+}
+
 function renderResults() {
   resultsContent.replaceChildren();
   if (!currentResults.length) return;
@@ -264,7 +312,6 @@ function renderResults() {
       `Valid ${result.valid_start} through ${result.valid_end} · ${result.forecast_hours.length} hourly samples`,
     ));
     appendThreatSummary(section, result);
-    appendMetricTable(section, result);
     resultsContent.append(section);
   }
 }
@@ -306,6 +353,8 @@ async function loadSelectedProfile() {
   profileStatus.textContent = "Finding a complete run and fetching its hourly soundings…";
   checklistContent.textContent = "Calculations are running for the selected profile.";
   resultsContent.replaceChildren();
+  soundingContent.replaceChildren();
+  soundingReport.hidden = true;
   downloadButton.hidden = true;
   try {
     let cacheEntry;
@@ -373,6 +422,7 @@ async function loadSelectedProfile() {
 
     renderChecklist();
     renderResults();
+    renderSoundingReport();
     if (USE_STATIC_PROFILE_CACHE) {
       const refreshedAt = new Date(cacheEntry.updated_at).toLocaleString();
       const staleNotice = cacheEntry.stale
@@ -389,12 +439,14 @@ async function loadSelectedProfile() {
     runSummary.hidden = false;
     resultStatus.textContent = `${currentResults.length} forecast-hour periods calculated from the selected profile.`;
     downloadButton.hidden = false;
-    document.querySelector("#checklist-tab").click();
+    document.querySelector("#model-tab").click();
   } catch (error) {
     loadedProfile = undefined;
     periods = emptyChecklistPeriods();
     currentResults = [];
     environmental = undefined;
+    soundingContent.replaceChildren();
+    soundingReport.hidden = true;
     answers = Object.fromEntries(periods.map((period) => [
       period.key, answers[period.key] || {},
     ]));

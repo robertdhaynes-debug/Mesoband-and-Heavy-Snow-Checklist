@@ -65,6 +65,11 @@ function isothermHeightFt(temperatures, heights, surfaceHeight, targetC) {
   return crossings.length ? Math.round(Math.max(...crossings)) : Number.NaN;
 }
 
+function freezingLevelHeightFt(temperatures, heights, surfaceHeight) {
+  const height = isothermHeightFt(temperatures, heights, surfaceHeight, 0);
+  return Number.isFinite(height) && height >= 0 ? height : 0;
+}
+
 function wetBulbC(temperatureC, dewpointC, pressureHpa, suppliedWetbulbC) {
   if (Number.isFinite(suppliedWetbulbC)) return suppliedWetbulbC;
   if (![temperatureC, dewpointC, pressureHpa].every(Number.isFinite)) return Number.NaN;
@@ -261,8 +266,8 @@ export function calculateHourlyMetrics(profile, model = "BUFKIT", station = "unk
       : Number.NaN,
     "Surface Wind Speed (kts)": Number.isFinite(u[surfaceIndex]) && Number.isFinite(v[surfaceIndex])
       ? Math.hypot(u[surfaceIndex], v[surfaceIndex]) * KNOTS_PER_MPS : Number.NaN,
-    "0°C Isotherm Height (ft AGL)": isothermHeightFt(temperature, height, surfaceHeight, 0),
-    "0°C Wet-Bulb Isotherm Height (ft AGL)": isothermHeightFt(wetbulb, height, surfaceHeight, 0),
+    "0°C Isotherm Height (ft AGL)": freezingLevelHeightFt(temperature, height, surfaceHeight),
+    "0°C Wet-Bulb Isotherm Height (ft AGL)": freezingLevelHeightFt(wetbulb, height, surfaceHeight),
     "-10°C Isotherm Height (ft AGL)": isothermHeightFt(temperature, height, surfaceHeight, -10),
     "-20°C Isotherm Height (ft AGL)": isothermHeightFt(temperature, height, surfaceHeight, -20),
     "Dendritic Growth Layer Depth (ft)": dgzDepth,

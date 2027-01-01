@@ -1,0 +1,71 @@
+,0-5hr (12Z-17Z),6-11hr (18Z-23Z),12-17hr (00Z-05Z),18-18hr (06Z-06Z)
+Surface Conditions,,,,
+,,,,
+Surface Temperature (degF),31,33,33,33
+Surface Dewpoint (degF),20,22,28,29
+Surface Wet-Bulb (degF),27,29,31,32
+Surface Temp Change (degF),1,-1,1,0
+Surface Wind Direction (deg),172,162,169,167
+Surface Wind Speed (kts),10,12,13,10
+Surface Pressure (mb),1005,1002,1000,998
+Surface Pressure Change (mb),-1,-1,-1,-1
+,,,,
+Upper Level Thresholds,,,,
+,,,,
+0°C Isotherm Height (ft AGL),0,149,187,303
+0°C Wet-Bulb Isotherm Height (ft AGL),0,0,0,0
+-10°C Isotherm Height (ft AGL),3764,5970,5608,5835
+-20°C Isotherm Height (ft AGL),10277,10490,11267,10973
+Dendritic Growth Layer Depth (ft),3213,2695,3192,2697
+500mb Height (ft AGL),17115,17135,17181,17099
+1000mb Height (ft AGL),125,63,11,-45
+1000-500mb Thickness (dam),518,520,523,523
+700mb Height (ft AGL),9134,9133,9120,9066
+850mb Height (ft AGL),4286,4256,4238,4190
+925mb Height (ft AGL),2140,2091,2052,2001
+700mb Height Change (ft),-15,-1,-13,-20
+850mb Height Change (ft),-17,-12,-15,-17
+925mb Height Change (ft),-20,-16,-15,-20
+1000mb Height Change (ft),-23,-16,-18,-21
+,,,,
+Energy,,,,
+,,,,
+MUCAPE (full profile) (J/kg),0,0,0,0
+850-700mb Lapse Rate (C/km),4.99,6.52,5.96,7.26
+700-500mb Lapse Rate (C/km),7.39,7.18,6.7,6.38
+Sfc-3km Lapse Rate (C/km),6.17,6.36,5.91,6.36
+DGZ Omega,0.1,0.3,0.3,0.2
+DGZ OPRH (Index),0,0.01,0,0
+,,,,
+Moisture,,,,
+,,,,
+Precipitable Water (inches),0.28,0.3,0.32,0.33
+850mb Dewpoint (degC),-12,-9,-7,-9
+850mb Dewpoint Depression (degC),2,2,0,2
+700mb Dewpoint (degC),-20,-20,-30,-20
+700mb Dewpoint Depression (degC),2,3,14,3
+500mb Dewpoint (degC),-39,-43,-37,-35
+500mb Dewpoint Depression (degC),3,8,5,2
+Layer Sfc to 500mb Mean RH (%),79,77,75,80
+DGZ Layer Mean RH (%),87,80,31,73
+DGZ Layer PWAT (in),0.03,0.03,0.01,0.03
+,,,,
+Wind,,,,
+,,,,
+Mean Wind Speed (700-500mb) (kts),21,32,37,34
+Mean Wind Direction (700-500mb) (deg),259,284,277,263
+Wind Direction Change (700-500mb) (deg),-22,3,-6,-8
+Mean Wind Speed (850-500mb) (kts),20,29,30,26
+Mean Wind Direction (850-500mb) (deg),263,283,278,268
+Wind Direction Change (850-500mb) (deg),5,14,13,-4
+0-6km Bulk Shear (kts),24,48,85,61
+0-4km Bulk Shear (kts),21,40,40,41
+0-2km Bulk Shear (kts),25,34,31,24
+850mb Wind Speed (kts),11,22,24,21
+850mb Wind Direction (deg),244,271,268,264
+700mb Wind Speed (kts),23,30,29,17
+700mb Wind Direction (deg),271,282,287,268
+500mb Wind Speed (kts),21,36,64,49
+500mb Wind Direction (deg),249,285,281,260
+925mb Wind Speed (kts),13,15,16,9
+925mb Wind Direction (deg),175,178,245,227

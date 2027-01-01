@@ -14,7 +14,7 @@
     * { box-sizing: border-box; }
     body { margin: 0; }
     main { max-width: 1200px; margin: auto; padding: 1.5rem; }
-    h1, h2, h3 { color: #16465a; }
+    h1, h2, h3, h4 { color: #16465a; }
     .panel, .period { background: white; border: 1px solid #dce5eb; border-radius: 10px; padding: 1.25rem; margin: 1rem 0; }
     .tabs { display: flex; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid #cbd7de; }
     .tabs button { border: 0; border-radius: 6px 6px 0 0; padding: .7rem 1rem; background: #e6eef2; color: #16465a; cursor: pointer; font: inherit; }
@@ -45,6 +45,12 @@
     .group th { background: #dcebf1; }
     .score { white-space: nowrap; }
     details { margin: .5rem 0; }
+    .sounding-report { margin-top: 1.5rem; }
+    .sounding-period { background: #f8fbfc; border: 1px solid #dce5eb; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+    .sounding-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .7rem; margin: 1rem 0; }
+    .sounding-highlight { display: flex; flex-direction: column; gap: .25rem; min-height: 5rem; padding: .8rem; border-radius: 7px; background: #edf4f7; }
+    .sounding-highlight span { color: #405967; font-size: .85rem; }
+    .sounding-highlight strong { color: #16465a; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
     @media (max-width: 600px) {
       main { padding: .75rem; }
       .question { gap: .65rem; }
@@ -80,6 +86,11 @@
       <button id="load-button" class="action" type="button" disabled>Load profile and calculate</button>
       <p id="profile-status" class="status" role="status" aria-live="polite">Loading model and location options. Sounding data is fetched only after you click the button.</p>
       <div id="run-summary" hidden></div>
+      <section id="sounding-report" class="sounding-report" aria-labelledby="sounding-report-title" hidden>
+        <h3 id="sounding-report-title">Sounding calculations</h3>
+        <p>Six-hour period means with the underlying hourly sounding values. Expand a period to inspect all atmospheric calculations.</p>
+        <div id="sounding-content"></div>
+      </section>
     </section>
 
     <section id="results-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="results-tab" hidden>
