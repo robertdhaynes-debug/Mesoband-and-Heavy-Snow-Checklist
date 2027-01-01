@@ -10,8 +10,11 @@ import requests
 from model_data import STATIONS
 
 
-BUFKIT_MODELS = ("RAP", "HRRR", "RRFS")
-BUFKIT_STATIONS = tuple(sorted(STATIONS))
+BUFKIT_MODELS = ("GFS", "RAP", "HRRR", "RRFS")
+BUFKIT_STATIONS = (
+    "KBTV",
+    *(station for station in sorted(STATIONS) if station != "KBTV"),
+)
 _TIME_PATTERN = re.compile(r"\b(\d{6}/\d{4})\b")
 _MISSING = -9000
 _SOURCE_URL = "https://metfs1.agron.iastate.edu/data/bufkit"

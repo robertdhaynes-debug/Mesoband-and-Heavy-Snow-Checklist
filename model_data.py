@@ -12,17 +12,23 @@ from metpy.units import units
 
 
 MODEL_CONFIG: dict[str, dict[str, Any]] = {
-    "HRRR": {
-        "herbie_model": "hrrr",
+    "GFS": {
+        "herbie_model": "gfs",
         "cycles": [0, 6, 12, 18],
         "max_hour": 48,
-        "pressure_product": "prs",
+        "pressure_product": "pgrb2.0p25",
     },
     "RAP": {
         "herbie_model": "rap",
         "cycles": [3, 9, 15, 21],
         "max_hour": 51,
         "pressure_product": "awp130pgrb",
+    },
+    "HRRR": {
+        "herbie_model": "hrrr",
+        "cycles": [0, 6, 12, 18],
+        "max_hour": 48,
+        "pressure_product": "prs",
     },
     "RRFS": {
         "herbie_model": "rrfs",

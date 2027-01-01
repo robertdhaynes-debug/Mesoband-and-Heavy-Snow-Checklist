@@ -55,12 +55,12 @@
   <main>
     <header>
       <h1>Mesoband Snowfall Checklist</h1>
-      <p class="notice">Choose a BUFKIT model and location, then load the latest available profile to calculate sounding parameters in your browser. Profile data is fetched when requested; results are decision support, not a forecast or warning.</p>
+      <p id="profile-source-notice" class="notice">Profile data is fetched when requested; results are decision support, not a forecast or warning.</p>
     </header>
 
     <nav class="tabs" role="tablist" aria-label="Analysis workflow">
       <button id="checklist-tab" role="tab" aria-selected="true" aria-controls="checklist-panel">Checklist</button>
-      <button id="model-tab" role="tab" aria-selected="false" aria-controls="model-panel">BUFKIT profile</button>
+      <button id="model-tab" role="tab" aria-selected="false" aria-controls="model-panel">Model sounding</button>
       <button id="results-tab" role="tab" aria-selected="false" aria-controls="results-panel">Threat profile</button>
     </nav>
 
@@ -71,9 +71,10 @@
     </section>
 
     <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
-      <h2>Select a BUFKIT profile</h2>
+      <h2>Select a model sounding</h2>
       <div class="fields">
         <div><label for="model">Model</label><select id="model" disabled></select></div>
+        <div id="cycle-field"><label for="cycle">Initialization cycle (UTC)</label><select id="cycle" disabled></select></div>
         <div><label for="station">Forecast location</label><select id="station" disabled></select></div>
       </div>
       <button id="load-button" class="action" type="button" disabled>Load profile and calculate</button>

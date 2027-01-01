@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 import uuid
@@ -28,6 +29,7 @@ from bufkit_data import BUFKIT_MODELS, BUFKIT_STATIONS, fetch_bufkit_profile
 from environmental_data import fetch_environmental_data, summarize_froude_by_period
 from model_data import (
     MODEL_CONFIG,
+    ModelRun,
     STATIONS,
     build_synoptic_periods,
     fetch_sounding_profile,
@@ -153,6 +155,71 @@ def _aggregate_period_metrics(
                 )
             )
     return metrics
+
+
+def _json_number(value: Any) -> float | None:
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _browser_profile(model: str, station: str, run: ModelRun) -> dict[str, Any]:
+    forecasts = []
+    for forecast_hour in range(run.max_hour + 1):
+        profile = fetch_sounding_profile(
+            model, run.init_time, forecast_hour, station
+        )
+        pressure = profile["p"].to("hPa").magnitude
+        height = profile["z"].to("meter").magnitude
+        temperature = profile["T"].to("degC").magnitude
+        dewpoint = profile["Td"].to("degC").magnitude
+        u_wind = profile["u"].to("m/s").magnitude
+        v_wind = profile["v"].to("m/s").magnitude
+        omega = profile["omega"].to("Pa/s").magnitude
+        levels = []
+        for index in range(len(pressure)):
+            speed = (
+                math.hypot(float(u_wind[index]), float(v_wind[index]))
+                * 1.943844492
+            )
+            direction = (
+                math.degrees(
+                    math.atan2(-float(u_wind[index]), -float(v_wind[index]))
+                )
+                + 360
+            ) % 360
+            levels.append(
+                {
+                    "pressure_hpa": _json_number(pressure[index]),
+                    "height_m": _json_number(height[index]),
+                    "temperature_c": _json_number(temperature[index]),
+                    "dewpoint_c": _json_number(dewpoint[index]),
+                    "wind_speed_kt": _json_number(speed),
+                    "wind_direction_deg": _json_number(direction),
+                    "omega_pa_s": _json_number(omega[index]),
+                }
+            )
+        valid_time = run.init_time + timedelta(hours=forecast_hour)
+        forecasts.append(
+            {
+                "forecast_hour": forecast_hour,
+                "valid_time": valid_time.replace(tzinfo=timezone.utc)
+                .isoformat(timespec="minutes")
+                .replace("+00:00", "Z"),
+                "levels": levels,
+            }
+        )
+
+    return {
+        "model": model,
+        "station": station,
+        "init_time": run.init_time.replace(tzinfo=timezone.utc)
+        .isoformat(timespec="minutes")
+        .replace("+00:00", "Z"),
+        "requested_cycle": run.requested_cycle,
+        "fell_back": run.fell_back,
+        "source": "Herbie (AWS GRIB)",
+        "forecast_hours": forecasts,
+    }
 
 
 def _run_analysis(
@@ -335,7 +402,7 @@ def options() -> dict[str, Any]:
             }
             for model, config in MODEL_CONFIG.items()
         },
-        "stations": sorted(STATIONS),
+        "stations": list(STATIONS),
         "questions": list(CHECKLIST_QUESTIONS),
         "categories": CATEGORIES,
     }
@@ -350,6 +417,57 @@ def bufkit_options() -> dict[str, Any]:
         "categories": CATEGORIES,
         "metric_groups": METRIC_GROUPS,
     }
+
+
+@app.get("/api/model/options")
+def model_options() -> dict[str, Any]:
+    return {
+        "models": {
+            model: {
+                "cycles": config["cycles"],
+                "max_hour": config["max_hour"],
+            }
+            for model, config in MODEL_CONFIG.items()
+        },
+        "stations": list(BUFKIT_STATIONS),
+        "questions": CHECKLIST_QUESTIONS,
+        "categories": CATEGORIES,
+        "metric_groups": METRIC_GROUPS,
+    }
+
+
+@app.get("/api/model/profile")
+def model_profile(model: str, cycle: int, station: str) -> dict[str, Any]:
+    normalized_model = model.upper()
+    normalized_station = station.upper()
+    if normalized_model not in MODEL_CONFIG:
+        raise HTTPException(
+            status_code=422, detail=f"Unsupported model: {normalized_model}"
+        )
+    if normalized_station not in STATIONS:
+        raise HTTPException(
+            status_code=422, detail=f"Unknown station: {normalized_station}"
+        )
+    try:
+        run = resolve_latest_run(normalized_model, cycle)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    try:
+        profile = _browser_profile(normalized_model, normalized_station, run)
+    except (FileNotFoundError, ValueError, requests.RequestException) as exc:
+        logger.exception(
+            "Unable to fetch GRIB profile %s %s %02dZ",
+            normalized_model,
+            normalized_station,
+            cycle,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail=f"Unable to retrieve the selected GRIB sounding: {exc}",
+        ) from exc
+    return {"profile": profile, "environmental": fetch_environmental_data()}
 
 
 @app.get("/api/bufkit/profile")

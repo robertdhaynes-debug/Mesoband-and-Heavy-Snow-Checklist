@@ -22,10 +22,16 @@ from analysis import (
     calculate_hourly_metrics,
 )
 from metpy.units import units
-from model_data import ModelRun, build_synoptic_periods, resolve_latest_run
+from model_data import (
+    MODEL_CONFIG,
+    ModelRun,
+    build_synoptic_periods,
+    resolve_latest_run,
+)
 from scripts import update_bufkit_cache
 from server import (
     _aggregate_period_metrics,
+    _browser_profile,
     _jobs,
     _jobs_lock,
     _run_analysis,
@@ -33,6 +39,9 @@ from server import (
     bufkit_options,
     bufkit_profile,
     job_status,
+    model_options,
+    model_profile,
+    options,
     submit_job,
 )
 
@@ -142,6 +151,88 @@ def test_run_fallback_detects_previous_eligible_cycle() -> None:
     assert run.init_time == previous
     assert run.requested_init_time == requested
     assert run.fell_back is True
+
+
+def test_grib_models_require_complete_model_cycles() -> None:
+    assert MODEL_CONFIG["RAP"]["cycles"] == [3, 9, 15, 21]
+    assert MODEL_CONFIG["HRRR"]["cycles"] == [0, 6, 12, 18]
+    assert MODEL_CONFIG["RAP"]["max_hour"] >= 48
+    assert MODEL_CONFIG["HRRR"]["max_hour"] >= 48
+    assert "GFS" in MODEL_CONFIG
+
+    with patch("model_data.run_has_final_hour", return_value=False):
+        with pytest.raises(RuntimeError, match="No complete RAP run"):
+            resolve_latest_run("RAP", 9, now=datetime(2026, 12, 19, 10))
+
+
+def test_model_options_put_kbtv_first_and_expose_gfs_cycles() -> None:
+    options = model_options()
+
+    assert options["stations"][0] == "KBTV"
+    assert options["models"]["GFS"]["cycles"] == [0, 6, 12, 18]
+    assert options["models"]["RAP"]["cycles"] == [3, 9, 15, 21]
+    assert options["models"]["HRRR"]["cycles"] == [0, 6, 12, 18]
+
+
+def test_legacy_options_also_put_kbtv_first() -> None:
+    assert options()["stations"][0] == "KBTV"
+
+
+def test_grib_profile_endpoint_fetches_only_complete_selected_run() -> None:
+    init_time = datetime(2026, 12, 31, 15)
+    run = ModelRun("RAP", 15, init_time, init_time, 51)
+    profile = {
+        "model": "RAP",
+        "station": "KBTV",
+        "init_time": "2026-12-31T15:00Z",
+        "forecast_hours": [],
+    }
+
+    with (
+        patch("server.resolve_latest_run", return_value=run) as resolve,
+        patch("server._browser_profile", return_value=profile) as fetch,
+        patch(
+            "server.fetch_environmental_data",
+            return_value={"froude": {"records": []}, "lakes": []},
+        ),
+    ):
+        response = model_profile("rap", 15, "kbtv")
+
+    assert response["profile"] == profile
+    resolve.assert_called_once_with("RAP", 15)
+    fetch.assert_called_once_with("RAP", "KBTV", run)
+
+
+def test_grib_profile_endpoint_rejects_disallowed_cycle() -> None:
+    with pytest.raises(HTTPException) as error:
+        model_profile("RAP", 0, "KBTV")
+
+    assert error.value.status_code == 422
+
+
+def test_browser_profile_converts_grib_levels_to_frontend_schema() -> None:
+    init_time = datetime(2026, 12, 31, 15)
+    run = ModelRun("RAP", 15, init_time, init_time, 0)
+    sounding = {
+        "p": np.array([1000, 900, 800]) * units.hPa,
+        "z": np.array([100, 1000, 2000]) * units.meter,
+        "T": np.array([273.15, 268.15, 263.15]) * units.kelvin,
+        "Td": np.array([271.15, 266.15, 261.15]) * units.kelvin,
+        "u": np.array([0, 10, 0]) * units("m/s"),
+        "v": np.array([-10, 0, 10]) * units("m/s"),
+        "omega": np.array([-0.1, 0, 0.1]) * units("Pa/s"),
+    }
+
+    with patch("server.fetch_sounding_profile", return_value=sounding):
+        profile = _browser_profile("RAP", "KBTV", run)
+
+    assert profile["source"] == "Herbie (AWS GRIB)"
+    assert profile["forecast_hours"][0]["valid_time"] == "2026-12-31T15:00Z"
+    first_level = profile["forecast_hours"][0]["levels"][0]
+    assert first_level["pressure_hpa"] == 1000
+    assert first_level["temperature_c"] == pytest.approx(0)
+    assert first_level["wind_speed_kt"] == pytest.approx(19.43844492)
+    assert first_level["wind_direction_deg"] == pytest.approx(0)
 
 
 def test_metric_interpolation_handles_surface_pressure_below_1000_hpa() -> None:
@@ -384,8 +475,8 @@ def test_bufkit_options_do_not_fetch_profile_data() -> None:
     with patch("server.fetch_bufkit_profile") as fetch:
         options = bufkit_options()
 
-    assert options["models"] == ["RAP", "HRRR", "RRFS"]
-    assert "KBTV" in options["stations"]
+    assert options["models"] == ["GFS", "RAP", "HRRR", "RRFS"]
+    assert options["stations"][0] == "KBTV"
     assert options["questions"] == CHECKLIST_QUESTIONS
     assert len(options["questions"]) == 31
     assert "Does the REFS show 1 in/hr  > 50% or SPT page indicate region of higher QPF?" in options["questions"]
