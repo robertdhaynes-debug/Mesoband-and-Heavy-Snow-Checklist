@@ -17,6 +17,8 @@ const cycleField = document.querySelector("#cycle-field");
 const profileSourceNotice = document.querySelector("#profile-source-notice");
 const stationSelect = document.querySelector("#station");
 const loadButton = document.querySelector("#load-button");
+const saveChecklistButton = document.querySelector("#save-checklist-button");
+const checklistSaveStatus = document.querySelector("#checklist-save-status");
 const profileStatus = document.querySelector("#profile-status");
 const runSummary = document.querySelector("#run-summary");
 const soundingReport = document.querySelector("#sounding-report");
@@ -32,16 +34,27 @@ let periods = [];
 let currentResults = [];
 let environmental;
 let answers = {};
+let savedChecklistAnswers;
+let profileLoading = false;
 
 document.querySelectorAll('[role="tab"]').forEach((tab) => {
-  tab.addEventListener("click", () => {
-    document.querySelectorAll('[role="tab"]').forEach((item) => {
-      const selected = item === tab;
-      item.setAttribute("aria-selected", String(selected));
-      document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
-    });
-  });
+  tab.addEventListener("click", () => activateTab(tab));
 });
+
+function activateTab(tab) {
+  document.querySelectorAll('[role="tab"]').forEach((item) => {
+    const selected = item === tab;
+    item.setAttribute("aria-selected", String(selected));
+    document.getElementById(item.getAttribute("aria-controls")).hidden = !selected;
+  });
+}
+
+function updateLoadButtonState() {
+  loadButton.disabled = profileLoading
+    || !modelSelect.value
+    || !stationSelect.value
+    || !savedChecklistAnswers;
+}
 
 async function fetchJson(url) {
   const response = await fetch(url, {cache: "no-store"});
@@ -87,7 +100,7 @@ function updateStations() {
     stationSelect,
     availableStations ? stations.filter((station) => availableStations.has(station)) : stations,
   );
-  loadButton.disabled = !modelSelect.value || !stationSelect.value;
+  updateLoadButtonState();
   if (!USE_STATIC_PROFILE_CACHE) updateCycles();
   runSummary.hidden = true;
   clearLoadedResults();
@@ -106,6 +119,9 @@ function clearLoadedResults() {
   currentResults = [];
   environmental = undefined;
   answers = Object.fromEntries(periods.map((period) => [period.key, {}]));
+  savedChecklistAnswers = undefined;
+  checklistSaveStatus.textContent = "Profile selection changed; save the checklist again for the next run.";
+  updateLoadButtonState();
   renderChecklist();
   soundingContent.replaceChildren();
   soundingReport.hidden = true;
@@ -160,6 +176,11 @@ function renderChecklist() {
       checkbox.setAttribute("aria-label", `${question}: ${period.label}`);
       checkbox.addEventListener("change", () => {
         answers[period.key][question] = checkbox.checked;
+        if (savedChecklistAnswers) {
+          savedChecklistAnswers = undefined;
+          checklistSaveStatus.textContent = "Checklist edited. Save it again before loading the profile.";
+          updateLoadButtonState();
+        }
         renderResults();
       });
       cell.append(checkbox);
@@ -349,7 +370,13 @@ function downloadCsv() {
 }
 
 async function loadSelectedProfile() {
-  loadButton.disabled = true;
+  if (!savedChecklistAnswers) {
+    profileStatus.textContent = "Save the checklist before loading a sounding profile.";
+    activateTab(document.querySelector("#checklist-tab"));
+    return;
+  }
+  profileLoading = true;
+  updateLoadButtonState();
   profileStatus.textContent = "Finding a complete run and fetching its hourly soundings…";
   checklistContent.textContent = "Calculations are running for the selected profile.";
   resultsContent.replaceChildren();
@@ -382,7 +409,7 @@ async function loadSelectedProfile() {
     if (!Array.isArray(profile.forecast_hours) || profile.forecast_hours.length === 0) {
       throw new Error("The selected profile contains no forecast soundings.");
     }
-    const previousAnswers = answers;
+    const previousAnswers = savedChecklistAnswers;
     periods = buildPeriods(profile);
     if (!periods.length) throw new Error("No valid forecast-hour periods were found.");
     loadedProfile = profile;
@@ -440,6 +467,7 @@ async function loadSelectedProfile() {
     resultStatus.textContent = `${currentResults.length} forecast-hour periods calculated from the selected profile.`;
     downloadButton.hidden = false;
     document.querySelector("#model-tab").click();
+    soundingReport.scrollIntoView({behavior: "smooth", block: "start"});
   } catch (error) {
     loadedProfile = undefined;
     periods = emptyChecklistPeriods();
@@ -454,8 +482,11 @@ async function loadSelectedProfile() {
     profileStatus.textContent = `Unable to load or calculate the selected profile: ${error.message}`;
     resultStatus.textContent = "No results were produced.";
     resultsContent.replaceChildren();
+    runSummary.hidden = true;
+    document.querySelector("#model-tab").click();
   } finally {
-    loadButton.disabled = false;
+    profileLoading = false;
+    updateLoadButtonState();
   }
 }
 
@@ -468,8 +499,22 @@ stationSelect.addEventListener("change", () => {
   runSummary.hidden = true;
   clearLoadedResults();
 });
+saveChecklistButton.addEventListener("click", saveChecklistAndContinue);
+document.querySelectorAll(".save-checklist-button").forEach((button) => {
+  button.addEventListener("click", saveChecklistAndContinue);
+});
 loadButton.addEventListener("click", loadSelectedProfile);
 downloadButton.addEventListener("click", downloadCsv);
+
+function saveChecklistAndContinue() {
+  savedChecklistAnswers = Object.fromEntries(Object.entries(answers).map(
+    ([periodKey, periodAnswers]) => [periodKey, {...periodAnswers}],
+  ));
+  checklistSaveStatus.textContent = "Checklist saved for this run in the current page session. Choose a model sounding to continue.";
+  updateLoadButtonState();
+  activateTab(document.querySelector("#model-tab"));
+  if (!modelSelect.disabled) modelSelect.focus();
+}
 
 async function initialize() {
   config = {
@@ -515,7 +560,7 @@ async function initialize() {
         : "";
       profileStatus.textContent = `Cached BUFKIT data refreshed ${refreshedAt}. Select a model/location and click “Load profile and calculate.”${staleNotice}`;
     } else {
-      profileStatus.textContent = "Options ready. Sounding data is fetched only after you select a model, cycle, and location and click “Load profile and calculate.”";
+      profileStatus.textContent = "Options ready. Save the checklist, select a model, cycle, and location, then load the profile to display its sounding parameters.";
     }
   } catch (error) {
     profileStatus.textContent = `Unable to load model options: ${error.message}`;

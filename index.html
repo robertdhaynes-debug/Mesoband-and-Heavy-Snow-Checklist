@@ -73,7 +73,10 @@
     <section id="checklist-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="checklist-tab">
       <h2>Checklist by forecast-hour period</h2>
       <p>Each statement appears once; each column is a six-hour forecast range. All answers start false. Check a box to mark that statement true for that range; leave it unchecked to keep it false. Answers contribute to the mesoband threat scores.</p>
+      <button id="save-checklist-button" class="action" type="button">Save checklist &amp; continue to sounding</button>
+      <p id="checklist-save-status" class="status" role="status" aria-live="polite">Save your checklist to continue. Answers are held for this run only and are not stored after you leave the page.</p>
       <div id="checklist-content" class="status" role="status" aria-live="polite">Loading the true/false checklist statements…</div>
+      <button class="action save-checklist-button" type="button">Save checklist &amp; continue to sounding</button>
     </section>
 
     <section id="model-panel" class="tab-panel panel" role="tabpanel" aria-labelledby="model-tab" hidden>
