@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -23,6 +23,7 @@ from analysis import (
 )
 from metpy.units import units
 from model_data import (
+    MAX_PROFILE_HOURS,
     MODEL_CONFIG,
     ModelRun,
     build_synoptic_periods,
@@ -122,15 +123,15 @@ def test_refresh_profile_cache_keeps_previous_feed_when_refresh_fails(
     assert manifest["refresh_errors"] == ["HRRR KPBG: feed unavailable"]
 
 
-def test_rap_periods_start_with_partial_three_hour_window() -> None:
+def test_profiles_are_grouped_into_eight_six_hour_forecast_periods() -> None:
     periods = build_synoptic_periods(datetime(2026, 12, 19, 3), 51)
 
-    assert periods[0]["label"].startswith("2026-12-19 03Z–06Z")
-    assert periods[0]["forecast_hours"] == [0, 1, 2]
-    assert periods[1]["label"].startswith("2026-12-19 06Z–12Z")
-    assert periods[1]["forecast_hours"] == [3, 4, 5, 6, 7, 8]
-    assert periods[-1]["partial"] is True
-    assert periods[-1]["forecast_hours"] == [51]
+    assert len(periods) == 8
+    assert periods[0]["key"] == "FH00"
+    assert periods[0]["forecast_hours"] == list(range(6))
+    assert periods[-1]["key"] == "FH42"
+    assert periods[-1]["forecast_hours"] == list(range(42, 48))
+    assert all(not period["partial"] for period in periods)
 
 
 def test_run_fallback_detects_previous_eligible_cycle() -> None:
@@ -156,8 +157,8 @@ def test_run_fallback_detects_previous_eligible_cycle() -> None:
 def test_grib_models_require_complete_model_cycles() -> None:
     assert MODEL_CONFIG["RAP"]["cycles"] == [3, 9, 15, 21]
     assert MODEL_CONFIG["HRRR"]["cycles"] == [0, 6, 12, 18]
-    assert MODEL_CONFIG["RAP"]["max_hour"] >= 48
-    assert MODEL_CONFIG["HRRR"]["max_hour"] >= 48
+    assert MAX_PROFILE_HOURS == 48
+    assert {config["max_hour"] for config in MODEL_CONFIG.values()} == {48}
     assert "GFS" in MODEL_CONFIG
 
     with patch("model_data.run_has_final_hour", return_value=False):
@@ -180,7 +181,7 @@ def test_legacy_options_also_put_kbtv_first() -> None:
 
 def test_grib_profile_endpoint_fetches_only_complete_selected_run() -> None:
     init_time = datetime(2026, 12, 31, 15)
-    run = ModelRun("RAP", 15, init_time, init_time, 51)
+    run = ModelRun("RAP", 15, init_time, init_time, 48)
     profile = {
         "model": "RAP",
         "station": "KBTV",
@@ -212,7 +213,7 @@ def test_grib_profile_endpoint_rejects_disallowed_cycle() -> None:
 
 def test_browser_profile_converts_grib_levels_to_frontend_schema() -> None:
     init_time = datetime(2026, 12, 31, 15)
-    run = ModelRun("RAP", 15, init_time, init_time, 0)
+    run = ModelRun("RAP", 15, init_time, init_time, 48)
     sounding = {
         "p": np.array([1000, 900, 800]) * units.hPa,
         "z": np.array([100, 1000, 2000]) * units.meter,
@@ -227,6 +228,8 @@ def test_browser_profile_converts_grib_levels_to_frontend_schema() -> None:
         profile = _browser_profile("RAP", "KBTV", run)
 
     assert profile["source"] == "Herbie (AWS GRIB)"
+    assert len(profile["forecast_hours"]) == 48
+    assert profile["forecast_hours"][-1]["forecast_hour"] == 47
     assert profile["forecast_hours"][0]["valid_time"] == "2026-12-31T15:00Z"
     first_level = profile["forecast_hours"][0]["levels"][0]
     assert first_level["pressure_hpa"] == 1000
@@ -347,12 +350,18 @@ def test_period_wind_direction_uses_vector_average() -> None:
                 "850mb Wind Direction (deg)": 350,
                 "925mb Wind Speed (kts)": 15,
                 "925mb Wind Direction (deg)": 350,
+                "Wind Direction Change (700-500mb) (deg)": -20,
+                "MUCAPE (full profile) (J/kg)": -5,
+                "Dendritic Growth Layer Depth (ft)": -10,
             },
             {
                 "850mb Wind Speed (kts)": 20,
                 "850mb Wind Direction (deg)": 10,
                 "925mb Wind Speed (kts)": 15,
                 "925mb Wind Direction (deg)": 10,
+                "Wind Direction Change (700-500mb) (deg)": 20,
+                "MUCAPE (full profile) (J/kg)": 25,
+                "Dendritic Growth Layer Depth (ft)": 3000,
             },
         ]
     )
@@ -360,6 +369,9 @@ def test_period_wind_direction_uses_vector_average() -> None:
     direction = metrics["850mb Wind Direction (deg)"]
     assert min(direction, 360 - direction) < 1e-8
     assert metrics["850mb Wind Speed (kts)"] > 19
+    assert metrics["Wind Direction Change (700-500mb) (deg)"] == 0
+    assert metrics["MUCAPE (full profile) (J/kg)"] == 25
+    assert metrics["Dendritic Growth Layer Depth (ft)"] == 3000
 
 
 def test_job_submission_is_rejected_while_analysis_is_active() -> None:
@@ -536,3 +548,31 @@ PRES TMPC TMWC DWPC THTE DRCT SKNT OMEG CLOD HGHT
     assert profile["init_time"] == "2026-12-31T00:00Z"
     assert [item["forecast_hour"] for item in profile["forecast_hours"]] == [0, 1]
     assert len(profile["forecast_hours"][1]["levels"]) == 3
+
+
+def test_parse_bufkit_caps_profiles_at_48_sounding_hours() -> None:
+    init_time = datetime(2026, 12, 31)
+    levels = "\n".join(
+        (
+            "1000 0 -1 -2 280 180 10 -0.1 0 100",
+            "900 -5 -6 -7 290 190 15 -0.2 0 1000",
+            "800 -10 -11 -12 300 200 20 -0.3 0 2000",
+        )
+    )
+    blocks = []
+    for hour in range(MAX_PROFILE_HOURS + 1):
+        valid_time = (init_time + timedelta(hours=hour)).strftime("%y%m%d/%H%M")
+        blocks.append(
+            f"STIM = {hour}.0\n"
+            f"TIME = {valid_time}\n"
+            "PRES TMPC TMWC DWPC THTE DRCT SKNT OMEG CLOD HGHT\n"
+            f"{levels}\n"
+        )
+    profile = parse_bufkit(
+        f"TIME = {init_time.strftime('%y%m%d/%H%M')}\n" + "".join(blocks),
+        "RAP",
+        "KBTV",
+    )
+
+    assert len(profile["forecast_hours"]) == MAX_PROFILE_HOURS
+    assert profile["forecast_hours"][-1]["forecast_hour"] == MAX_PROFILE_HOURS - 1

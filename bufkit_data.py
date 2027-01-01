@@ -7,7 +7,7 @@ from typing import Any
 
 import requests
 
-from model_data import STATIONS
+from model_data import MAX_PROFILE_HOURS, STATIONS
 
 
 BUFKIT_MODELS = ("GFS", "RAP", "HRRR", "RRFS")
@@ -135,7 +135,11 @@ def parse_bufkit(text: str, model: str, station: str) -> dict[str, Any]:
             valid_time = init_time + timedelta(hours=stim_hour)
 
         forecast_hour = round((valid_time - init_time).total_seconds() / 3600)
-        if forecast_hour < 0 or forecast_hour in seen_hours:
+        if (
+            forecast_hour < 0
+            or forecast_hour >= MAX_PROFILE_HOURS
+            or forecast_hour in seen_hours
+        ):
             continue
         levels = _parse_levels(block)
         if len(levels) < 3:

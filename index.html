@@ -46,11 +46,7 @@
     .score { white-space: nowrap; }
     details { margin: .5rem 0; }
     .sounding-report { margin-top: 1.5rem; }
-    .sounding-period { background: #f8fbfc; border: 1px solid #dce5eb; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
-    .sounding-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .7rem; margin: 1rem 0; }
-    .sounding-highlight { display: flex; flex-direction: column; gap: .25rem; min-height: 5rem; padding: .8rem; border-radius: 7px; background: #edf4f7; }
-    .sounding-highlight span { color: #405967; font-size: .85rem; }
-    .sounding-highlight strong { color: #16465a; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+    .sounding-table { min-width: 900px; font-variant-numeric: tabular-nums; }
     @media (max-width: 600px) {
       main { padding: .75rem; }
       .question { gap: .65rem; }
@@ -91,7 +87,7 @@
       <div id="run-summary" hidden></div>
       <section id="sounding-report" class="sounding-report" aria-labelledby="sounding-report-title" hidden>
         <h3 id="sounding-report-title">Sounding calculations</h3>
-        <p>Six-hour period means with the underlying hourly sounding values. Expand a period to inspect all atmospheric calculations.</p>
+        <p>Mean sounding values for eight consecutive six-hour periods (FH00–FH48). Each column summarizes six hourly soundings.</p>
         <div id="sounding-content"></div>
       </section>
     </section>

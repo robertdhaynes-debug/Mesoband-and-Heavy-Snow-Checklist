@@ -29,6 +29,7 @@ from bufkit_data import BUFKIT_MODELS, BUFKIT_STATIONS, fetch_bufkit_profile
 from environmental_data import fetch_environmental_data, summarize_froude_by_period
 from model_data import (
     MODEL_CONFIG,
+    MAX_PROFILE_HOURS,
     ModelRun,
     STATIONS,
     build_synoptic_periods,
@@ -101,6 +102,21 @@ def _aggregate_period_metrics(
     for key in hourly_metrics[0]:
         values = np.asarray([sample[key] for sample in hourly_metrics], dtype=float)
         finite = values[np.isfinite(values)]
+        if (
+            ("Height (ft AGL)" in key and "Change" not in key)
+            or "Isotherm Height (ft AGL)" in key
+            or "Depth (ft)" in key
+            or "Bulk Shear (kts)" in key
+            or ("Wind Speed" in key and key.endswith("(kts)"))
+            or "Precipitable Water" in key
+            or "Layer PWAT" in key
+            or "MUCAPE" in key
+            or "Thickness" in key
+            or "Dewpoint Depression" in key
+        ):
+            finite = finite[finite >= 0]
+        if "RH (%)" in key:
+            finite = finite[(finite >= 0) & (finite <= 100)]
         metrics[key] = float(np.mean(finite)) if finite.size else float("nan")
 
     wind_pairs = [
@@ -125,35 +141,25 @@ def _aggregate_period_metrics(
         directions = np.asarray(
             [sample[direction_key] for sample in hourly_metrics], dtype=float
         )
-        valid = np.isfinite(speeds) & np.isfinite(directions)
+        valid_speed = np.isfinite(speeds) & (speeds >= 0)
+        valid = valid_speed & (np.isfinite(directions) | (speeds == 0))
         if not np.any(valid):
             metrics[speed_key] = float("nan")
             metrics[direction_key] = float("nan")
             continue
 
-        radians = np.deg2rad(directions[valid])
+        valid_directions = np.where(
+            speeds[valid] == 0, 0.0, directions[valid]
+        )
+        radians = np.deg2rad(valid_directions)
         mean_u = float(np.mean(-speeds[valid] * np.sin(radians)))
         mean_v = float(np.mean(-speeds[valid] * np.cos(radians)))
         metrics[speed_key] = float(np.hypot(mean_u, mean_v))
-        metrics[direction_key] = float(
-            (np.degrees(np.arctan2(-mean_u, -mean_v)) + 360) % 360
+        metrics[direction_key] = (
+            float((np.degrees(np.arctan2(-mean_u, -mean_v)) + 360) % 360)
+            if metrics[speed_key] > 1e-10
+            else float("nan")
         )
-
-    for key in (
-        "Wind Direction Change (700-500mb) (deg)",
-        "Wind Direction Change (850-500mb) (deg)",
-    ):
-        if key not in hourly_metrics[0]:
-            continue
-        values = np.asarray([sample[key] for sample in hourly_metrics], dtype=float)
-        values = values[np.isfinite(values)]
-        if values.size:
-            angle = np.deg2rad(values)
-            metrics[key] = float(
-                np.degrees(
-                    np.arctan2(np.mean(np.sin(angle)), np.mean(np.cos(angle)))
-                )
-            )
     return metrics
 
 
@@ -164,7 +170,8 @@ def _json_number(value: Any) -> float | None:
 
 def _browser_profile(model: str, station: str, run: ModelRun) -> dict[str, Any]:
     forecasts = []
-    for forecast_hour in range(run.max_hour + 1):
+    last_profile_hour = min(run.max_hour, MAX_PROFILE_HOURS - 1)
+    for forecast_hour in range(last_profile_hour + 1):
         profile = fetch_sounding_profile(
             model, run.init_time, forecast_hour, station
         )
@@ -268,7 +275,10 @@ def _run_analysis(
             message=f"Fetching {model} forecast soundings.",
             environmental=environmental,
         )
-        for forecast_hour in range(run.max_hour + 1):
+        forecast_hours_to_process = range(
+            min(run.max_hour + 1, MAX_PROFILE_HOURS)
+        )
+        for forecast_hour in forecast_hours_to_process:
             previous_metrics = hourly_metrics.get(forecast_hour - 1)
             profile = fetch_sounding_profile(
                 model, run.init_time, forecast_hour, station
@@ -308,13 +318,15 @@ def _run_analysis(
                     ),
                 }
             )
-            progress = round((forecast_hour + 1) / (run.max_hour + 1) * 90)
+            progress = round(
+                (forecast_hour + 1) / len(forecast_hours_to_process) * 90
+            )
             _update_job(
                 job_id,
                 progress=progress,
                 message=(
                     f"Analyzed forecast hour {forecast_hour} "
-                    f"of {run.max_hour}."
+                    f"of {len(forecast_hours_to_process) - 1}."
                 ),
             )
 

@@ -6,6 +6,8 @@ const CP = 1004;
 const EPSILON = 0.622;
 const LATENT_HEAT = 2.5e6;
 
+export const MAX_PROFILE_HOURS = 48;
+
 const number = (value) => (
   typeof value === "number" && Number.isFinite(value) ? value : Number.NaN
 );
@@ -14,11 +16,16 @@ const mean = (values) => {
   return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : Number.NaN;
 };
 const cToF = (value) => value * 9 / 5 + 32;
-const saturationVaporPressure = (temperatureC) => (
-  6.112 * Math.exp(17.67 * temperatureC / (temperatureC + 243.5))
-);
+const saturationVaporPressure = (temperatureC) => {
+  if (!Number.isFinite(temperatureC) || temperatureC <= -243.5) return Number.NaN;
+  return 6.112 * Math.exp(17.67 * temperatureC / (temperatureC + 243.5));
+};
 const mixingRatio = (pressureHpa, dewpointC) => {
+  if (!Number.isFinite(pressureHpa) || pressureHpa <= 0) return Number.NaN;
   const vaporPressure = saturationVaporPressure(dewpointC);
+  if (!Number.isFinite(vaporPressure) || vaporPressure < 0 || vaporPressure >= pressureHpa) {
+    return Number.NaN;
+  }
   return EPSILON * vaporPressure / (pressureHpa - vaporPressure);
 };
 const virtualTemperature = (temperatureK, mixingRatioKgKg) => (
@@ -88,8 +95,14 @@ function wetBulbC(temperatureC, dewpointC, pressureHpa, suppliedWetbulbC) {
 
 function precipitableWaterInches(pressure, dewpoint, mask = () => true) {
   const samples = pressure
-    .map((value, index) => ({pressure: value, dewpoint: dewpoint[index]}))
-    .filter((sample, index) => mask(sample.pressure, index) && Number.isFinite(sample.dewpoint))
+    .map((value, index) => ({
+      pressure: value,
+      dewpoint: dewpoint[index],
+      index,
+    }))
+    .filter((sample) => mask(sample.pressure, sample.index)
+      && Number.isFinite(sample.pressure)
+      && Number.isFinite(mixingRatio(sample.pressure, sample.dewpoint)))
     .sort((a, b) => b.pressure - a.pressure);
   if (samples.length < 2) return Number.NaN;
   let waterKgM2 = 0;
@@ -98,20 +111,37 @@ function precipitableWaterInches(pressure, dewpoint, mask = () => true) {
     const upper = samples[index + 1];
     const lowerRatio = mixingRatio(lower.pressure, lower.dewpoint);
     const upperRatio = mixingRatio(upper.pressure, upper.dewpoint);
-    waterKgM2 += (lowerRatio + upperRatio) / 2
-      * (lower.pressure - upper.pressure) * 100 / G;
+    const pressureDepth = lower.pressure - upper.pressure;
+    if (pressureDepth < 0) continue;
+    waterKgM2 += (lowerRatio + upperRatio) / 2 * pressureDepth * 100 / G;
   }
-  return waterKgM2 / 25.4;
+  const precipitableWater = waterKgM2 / 25.4;
+  return Number.isFinite(precipitableWater) && precipitableWater >= 0
+    ? precipitableWater : Number.NaN;
 }
 
 function equivalentPotentialTemperatureK(pressureHpa, temperatureC, dewpointC) {
+  if (
+    !Number.isFinite(pressureHpa)
+    || !Number.isFinite(temperatureC)
+    || !Number.isFinite(dewpointC)
+    || temperatureC <= -273.15
+    || dewpointC > temperatureC
+  ) return Number.NaN;
   const temperatureK = temperatureC + 273.15;
   const dewpointK = dewpointC + 273.15;
   const vaporPressure = saturationVaporPressure(dewpointC);
-  const mixing = EPSILON * vaporPressure / (pressureHpa - vaporPressure);
-  const lclK = 1 / (1 / (dewpointK - 56) + Math.log(temperatureK / dewpointK) / 800) + 56;
-  const thetaL = temperatureK * (1000 / (pressureHpa - vaporPressure)) ** (0.2854 * (1 - 0.28 * mixing));
-  return thetaL * Math.exp((3376 / lclK - 2.54) * mixing * (1 + 0.81 * mixing));
+  const mixing = mixingRatio(pressureHpa, dewpointC);
+  if (!Number.isFinite(mixing) || dewpointK <= 0) return Number.NaN;
+  const lclDenominator = 1 / (dewpointK - 56)
+    + Math.log(temperatureK / dewpointK) / 800;
+  if (!Number.isFinite(lclDenominator) || lclDenominator === 0) return Number.NaN;
+  const lclK = 1 / lclDenominator + 56;
+  const thetaL = temperatureK
+    * (1000 / (pressureHpa - vaporPressure)) ** (0.2854 * (1 - 0.28 * mixing));
+  const thetaE = thetaL
+    * Math.exp((3376 / lclK - 2.54) * mixing * (1 + 0.81 * mixing));
+  return Number.isFinite(thetaE) && thetaE > 0 ? thetaE : Number.NaN;
 }
 
 function parcelCAPE(pressure, temperatureC, dewpointC, heightM) {
@@ -121,14 +151,16 @@ function parcelCAPE(pressure, temperatureC, dewpointC, heightM) {
     .filter((sample) => sample.value >= surfacePressure - 300
       && Number.isFinite(temperatureC[sample.index])
       && Number.isFinite(dewpointC[sample.index]));
-  if (!candidateIndices.length) return Number.NaN;
-  const source = candidateIndices.reduce((best, sample) => (
-    equivalentPotentialTemperatureK(
+  const candidates = candidateIndices.map((sample) => ({
+    ...sample,
+    thetaE: equivalentPotentialTemperatureK(
       pressure[sample.index], temperatureC[sample.index], dewpointC[sample.index],
-    ) > equivalentPotentialTemperatureK(
-      pressure[best.index], temperatureC[best.index], dewpointC[best.index],
-    ) ? sample : best
-  ));
+    ),
+  })).filter((sample) => Number.isFinite(sample.thetaE));
+  if (!candidates.length) return Number.NaN;
+  const source = candidates.reduce(
+    (best, sample) => sample.thetaE > best.thetaE ? sample : best,
+  );
   const sourceIndex = source.index;
   const sourcePressure = pressure[sourceIndex];
   const sourceTemperatureK = temperatureC[sourceIndex] + 273.15;
@@ -230,10 +262,10 @@ export function calculateHourlyMetrics(profile, model = "BUFKIT", station = "unk
   const surfaceIndex = pressure.indexOf(Math.max(...pressure));
   const surfacePressure = pressure[surfaceIndex];
   const surfaceHeight = height[surfaceIndex];
-  const rh = temperature.map((value, index) => Math.min(
+  const rh = temperature.map((value, index) => Math.max(0, Math.min(
     100,
     100 * saturationVaporPressure(dewpoint[index]) / saturationVaporPressure(value),
-  ));
+  )));
   const dgzMask = temperature.map((value) => value >= -18 && value <= -12);
   const dgzTop = isothermHeightFt(temperature, height, surfaceHeight, -12);
   const dgzBottom = isothermHeightFt(temperature, height, surfaceHeight, -18);
@@ -361,7 +393,11 @@ export function buildPeriods(profile) {
   const groups = new Map();
   for (const forecast of profile.forecast_hours) {
     const forecastHour = Number(forecast.forecast_hour);
-    if (!Number.isInteger(forecastHour) || forecastHour < 0) continue;
+    if (
+      !Number.isInteger(forecastHour)
+      || forecastHour < 0
+      || forecastHour >= MAX_PROFILE_HOURS
+    ) continue;
     if (Number.isNaN(new Date(forecast.valid_time).getTime())) continue;
     const startHour = Math.floor(forecastHour / 6) * 6;
     if (!groups.has(startHour)) groups.set(startHour, []);
@@ -389,53 +425,83 @@ export function buildPeriods(profile) {
   );
 }
 
-export function aggregatePeriodMetrics(hourlyMetrics, forecasts) {
+function normalizeDegrees(degrees) {
+  const normalized = (degrees + 360) % 360;
+  return normalized > 360 - 1e-10 ? 0 : normalized;
+}
+
+function aggregateWindPair(hourlyMetrics, speedKey, directionKey) {
+  let east = 0;
+  let north = 0;
+  let count = 0;
+  for (const metrics of hourlyMetrics) {
+    const speed = metrics[speedKey];
+    const direction = metrics[directionKey];
+    if (!Number.isFinite(speed) || speed < 0) continue;
+    if (speed === 0) {
+      count += 1;
+      continue;
+    }
+    if (!Number.isFinite(direction)) continue;
+    east += -speed * Math.sin(direction * Math.PI / 180);
+    north += -speed * Math.cos(direction * Math.PI / 180);
+    count += 1;
+  }
+  if (!count) return {speed: Number.NaN, direction: Number.NaN};
+  const meanEast = east / count;
+  const meanNorth = north / count;
+  const speed = Math.hypot(meanEast, meanNorth);
+  const direction = speed > 1e-10
+    ? normalizeDegrees(Math.atan2(-meanEast, -meanNorth) * 180 / Math.PI)
+    : Number.NaN;
+  return {speed, direction};
+}
+
+function averageMetricValues(key, values) {
+  let validValues = values;
+  if (
+    key.includes("Height (ft AGL)")
+    || key.includes("Isotherm Height (ft AGL)")
+    || key.includes("Depth (ft)")
+    || key.includes("Bulk Shear (kts)")
+    || key.includes("Wind Speed") && key.endsWith("(kts)")
+    || key.includes("Precipitable Water")
+    || key.includes("Layer PWAT")
+    || key.includes("MUCAPE")
+    || key.includes("Thickness")
+    || key.includes("Dewpoint Depression")
+  ) {
+    validValues = validValues.filter((value) => value >= 0);
+  }
+  if (key.includes("RH (%)")) {
+    validValues = validValues.filter((value) => value >= 0 && value <= 100);
+  }
+  return mean(validValues);
+}
+
+export function aggregatePeriodMetrics(hourlyMetrics) {
   const keys = new Set(hourlyMetrics.flatMap((metrics) => Object.keys(metrics)));
   const output = {};
+  for (const directionKey of keys) {
+    if (
+      !directionKey.includes("Wind Direction")
+      || directionKey.includes("Change")
+      || !directionKey.endsWith("(deg)")
+    ) continue;
+    const speedKey = directionKey
+      .replace("Wind Direction", "Wind Speed")
+      .replace("(deg)", "(kts)");
+    if (!keys.has(speedKey)) continue;
+    const wind = aggregateWindPair(hourlyMetrics, speedKey, directionKey);
+    output[speedKey] = wind.speed;
+    output[directionKey] = wind.direction;
+  }
   for (const key of keys) {
-    const values = hourlyMetrics.map((metrics) => metrics[key]).filter(Number.isFinite);
-    if (!values.length) {
-      output[key] = Number.NaN;
-    } else if (key.includes("Wind Direction") && key.endsWith("(deg)") && !key.includes("Change")) {
-      const speedKey = key.replace("Wind Direction", "Wind Speed").replace("(deg)", "(kts)");
-      const speeds = hourlyMetrics.map((metrics) => metrics[speedKey]);
-      let east = 0;
-      let north = 0;
-      let count = 0;
-      hourlyMetrics.forEach((metrics, index) => {
-        const direction = metrics[key];
-        const speed = speeds[index];
-        if (!Number.isFinite(direction) || !Number.isFinite(speed)) return;
-        east += -speed * Math.sin(direction * Math.PI / 180);
-        north += -speed * Math.cos(direction * Math.PI / 180);
-        count += 1;
-      });
-      output[key] = count
-        ? (Math.atan2(-east / count, -north / count) * 180 / Math.PI + 360) % 360
-        : Number.NaN;
-    } else if (key.includes("Wind Speed") && key.endsWith("(kts)")) {
-      const directionKey = key.replace("Wind Speed", "Wind Direction").replace("(kts)", "(deg)");
-      const dirs = hourlyMetrics.map((metrics) => metrics[directionKey]);
-      let east = 0;
-      let north = 0;
-      let count = 0;
-      hourlyMetrics.forEach((metrics, index) => {
-        const speed = metrics[key];
-        const direction = dirs[index];
-        if (!Number.isFinite(speed) || !Number.isFinite(direction)) return;
-        east += -speed * Math.sin(direction * Math.PI / 180);
-        north += -speed * Math.cos(direction * Math.PI / 180);
-        count += 1;
-      });
-      output[key] = count ? Math.hypot(east / count, north / count) : Number.NaN;
-    } else if (key.startsWith("Wind Direction Change")) {
-      const radians = values.map((value) => value * Math.PI / 180);
-      output[key] = (Math.atan2(
-        mean(radians.map(Math.sin)), mean(radians.map(Math.cos)),
-      ) * 180 / Math.PI + 360) % 360;
-    } else {
-      output[key] = mean(values);
-    }
+    if (Object.hasOwn(output, key)) continue;
+    const values = hourlyMetrics
+      .map((metrics) => metrics[key])
+      .filter(Number.isFinite);
+    output[key] = averageMetricValues(key, values);
   }
   return output;
 }

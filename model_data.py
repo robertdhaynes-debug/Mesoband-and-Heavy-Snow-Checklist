@@ -11,29 +11,31 @@ from metpy.calc import dewpoint_from_relative_humidity
 from metpy.units import units
 
 
+MAX_PROFILE_HOURS = 48
+
 MODEL_CONFIG: dict[str, dict[str, Any]] = {
     "GFS": {
         "herbie_model": "gfs",
         "cycles": [0, 6, 12, 18],
-        "max_hour": 48,
+        "max_hour": MAX_PROFILE_HOURS,
         "pressure_product": "pgrb2.0p25",
     },
     "RAP": {
         "herbie_model": "rap",
         "cycles": [3, 9, 15, 21],
-        "max_hour": 51,
+        "max_hour": MAX_PROFILE_HOURS,
         "pressure_product": "awp130pgrb",
     },
     "HRRR": {
         "herbie_model": "hrrr",
         "cycles": [0, 6, 12, 18],
-        "max_hour": 48,
+        "max_hour": MAX_PROFILE_HOURS,
         "pressure_product": "prs",
     },
     "RRFS": {
         "herbie_model": "rrfs",
         "cycles": [0, 6, 12, 18],
-        "max_hour": 48,
+        "max_hour": MAX_PROFILE_HOURS,
         "pressure_product": "prslev",
         "surface_product": "2dfld",
     },
@@ -157,37 +159,26 @@ def build_synoptic_periods(
     init_utc = _utc_naive(init_time)
     forecast_end = init_utc + timedelta(hours=max_hour)
     grouped: dict[datetime, list[int]] = {}
-    first_boundary = None
-    if init_utc.hour % 6:
-        first_boundary = init_utc + timedelta(hours=6 - init_utc.hour % 6)
-    for forecast_hour in range(max_hour + 1):
-        valid_time = init_utc + timedelta(hours=forecast_hour)
-        if first_boundary and valid_time < first_boundary:
-            period_start = init_utc
-        else:
-            period_start = valid_time.replace(
-                hour=(valid_time.hour // 6) * 6, minute=0, second=0, microsecond=0
-            )
+    last_profile_hour = min(max_hour, MAX_PROFILE_HOURS - 1)
+    for forecast_hour in range(last_profile_hour + 1):
+        period_start = init_utc + timedelta(
+            hours=(forecast_hour // 6) * 6
+        )
         grouped.setdefault(period_start, []).append(forecast_hour)
 
     periods = []
     for period_start, forecast_hours in sorted(grouped.items()):
-        first_period_duration = period_start.hour % 6
-        period_end = period_start + timedelta(
-            hours=6 - first_period_duration if first_period_duration else 6
-        )
+        period_end = period_start + timedelta(hours=6)
         first_valid = init_utc + timedelta(hours=forecast_hours[0])
         last_valid = init_utc + timedelta(hours=forecast_hours[-1])
         periods.append(
             {
-                "key": period_start.strftime("%Y%m%dT%H"),
+                "key": f"FH{forecast_hours[0]:02d}",
                 "label": (
                     f"{period_start:%Y-%m-%d %HZ}–{period_end:%H}Z"
                     f" ({len(forecast_hours)}/6 hourly samples)"
                 ),
-                "partial": (
-                    period_start.hour % 6 != 0 or len(forecast_hours) < 6
-                ),
+                "partial": len(forecast_hours) < 6,
                 "forecast_hours": forecast_hours,
                 "valid_start": first_valid.isoformat(timespec="minutes") + "Z",
                 "valid_end": last_valid.isoformat(timespec="minutes") + "Z",

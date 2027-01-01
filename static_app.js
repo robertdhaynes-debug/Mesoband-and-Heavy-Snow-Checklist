@@ -1,4 +1,5 @@
 import {
+  MAX_PROFILE_HOURS,
   aggregatePeriodMetrics,
   buildPeriods,
   calculateHourlyMetrics,
@@ -235,16 +236,17 @@ function appendThreatSummary(parent, result) {
   parent.append(details);
 }
 
-function appendMetricTable(parent, result) {
-  const details = document.createElement("details");
-  details.open = false;
-  details.append(makeElement("summary", "All sounding calculations and hourly values"));
+function appendMetricTable(parent, results) {
   const wrap = makeElement("div", undefined, "table-wrap");
-  const table = document.createElement("table");
+  const table = makeElement("table", undefined, "sounding-table");
   const head = document.createElement("thead");
   const header = document.createElement("tr");
-  header.append(makeElement("th", "Variable"), makeElement("th", "Period mean"));
-  for (const hour of result.forecast_hours) header.append(makeElement("th", `FH${String(hour).padStart(2, "0")}`));
+  header.append(makeElement("th", "Sounding parameter"));
+  for (const result of results) {
+    const periodHeader = makeElement("th", result.label.split(" (")[0]);
+    periodHeader.title = `Valid ${result.valid_start} through ${result.valid_end}`;
+    header.append(periodHeader);
+  }
   head.append(header);
   table.append(head);
   const body = document.createElement("tbody");
@@ -253,46 +255,21 @@ function appendMetricTable(parent, result) {
     const groupRow = document.createElement("tr");
     groupRow.className = "group";
     const groupHead = makeElement("th", group);
-    groupHead.colSpan = result.forecast_hours.length + 2;
+    groupHead.colSpan = results.length + 1;
     groupRow.append(groupHead);
     body.append(groupRow);
     for (const name of metricNames) {
       const row = document.createElement("tr");
       row.append(makeElement("td", name));
-      row.append(makeElement("td", formatNumber(result.analysis.metrics[name])));
-      for (const hour of result.forecast_hours) {
-        row.append(makeElement("td", formatNumber(result.hourly_metrics[hour][name])));
+      for (const result of results) {
+        row.append(makeElement("td", formatNumber(result.analysis.metrics[name])));
       }
       body.append(row);
     }
   }
   table.append(body);
   wrap.append(table);
-  details.append(wrap);
-  parent.append(details);
-}
-
-function appendSoundingHighlights(parent, result) {
-  const highlights = [
-    ["Surface temperature (°F)", "Surface Temperature (degF)", 1],
-    ["Surface wet-bulb (°F)", "Surface Wet-Bulb (degF)", 1],
-    ["Wet-bulb zero (ft AGL)", "0°C Wet-Bulb Isotherm Height (ft AGL)", 0],
-    ["DGZ depth (ft)", "Dendritic Growth Layer Depth (ft)", 0],
-    ["DGZ mean RH (%)", "DGZ Layer Mean RH (%)", 0],
-    ["DGZ omega (Pa/s)", "DGZ Omega", 2],
-    ["Precipitable water (in)", "Precipitable Water (inches)", 2],
-    ["MUCAPE (J/kg)", "MUCAPE (full profile) (J/kg)", 0],
-  ];
-  const grid = makeElement("div", undefined, "sounding-highlights");
-  for (const [label, metric, digits] of highlights) {
-    const card = makeElement("div", undefined, "sounding-highlight");
-    card.append(
-      makeElement("span", label),
-      makeElement("strong", formatNumber(result.analysis.metrics[metric], digits)),
-    );
-    grid.append(card);
-  }
-  parent.append(grid);
+  parent.append(wrap);
 }
 
 function renderSoundingReport() {
@@ -301,17 +278,7 @@ function renderSoundingReport() {
     soundingReport.hidden = true;
     return;
   }
-  for (const result of currentResults) {
-    const section = makeElement("section", undefined, "sounding-period");
-    section.append(makeElement("h4", result.label));
-    section.append(makeElement(
-      "p",
-      `Valid ${result.valid_start} through ${result.valid_end} · ${result.forecast_hours.length} hourly samples`,
-    ));
-    appendSoundingHighlights(section, result);
-    appendMetricTable(section, result);
-    soundingContent.append(section);
-  }
+  appendMetricTable(soundingContent, currentResults);
   soundingReport.hidden = false;
 }
 
@@ -409,9 +376,39 @@ async function loadSelectedProfile() {
     if (!Array.isArray(profile.forecast_hours) || profile.forecast_hours.length === 0) {
       throw new Error("The selected profile contains no forecast soundings.");
     }
+    profile.forecast_hours = profile.forecast_hours.flatMap((forecast) => {
+      const forecastHour = Number(forecast.forecast_hour);
+      if (
+        !Number.isInteger(forecastHour)
+        || forecastHour < 0
+        || forecastHour >= MAX_PROFILE_HOURS
+        || Number.isNaN(new Date(forecast.valid_time).getTime())
+      ) return [];
+      return [{...forecast, forecast_hour: forecastHour}];
+    });
+    const availableHours = new Set(
+      profile.forecast_hours.map((forecast) => Number(forecast.forecast_hour)),
+    );
+    const missingHours = Array.from(
+      {length: MAX_PROFILE_HOURS},
+      (_, hour) => hour,
+    ).filter((hour) => !availableHours.has(hour));
+    if (
+      profile.forecast_hours.length !== MAX_PROFILE_HOURS
+      || missingHours.length
+    ) {
+      throw new Error(
+        `The selected run must contain exactly one valid sounding for each forecast hour FH00–FH47. Missing hours: ${missingHours.join(", ") || "none"}.`,
+      );
+    }
     const previousAnswers = savedChecklistAnswers;
     periods = buildPeriods(profile);
-    if (!periods.length) throw new Error("No valid forecast-hour periods were found.");
+    if (
+      periods.length !== MAX_PROFILE_HOURS / 6
+      || periods.some((period) => period.forecast_hours.length !== 6)
+    ) {
+      throw new Error("The selected run could not be grouped into eight complete six-hour periods.");
+    }
     loadedProfile = profile;
     environmental = response.environmental;
     answers = Object.fromEntries(periods.map((period) => [
@@ -460,7 +457,7 @@ async function loadSelectedProfile() {
       const runNote = profile.fell_back
         ? ` The requested ${String(profile.requested_cycle).padStart(2, "0")}Z run was unavailable; using the latest complete run.`
         : "";
-      profileStatus.textContent = `Loaded ${profile.model} ${profile.station}, initialized ${profile.init_time}; ${profile.forecast_hours.length} forecast soundings fetched and calculated in this browser.${runNote}`;
+      profileStatus.textContent = `Loaded ${profile.model} ${profile.station}, initialized ${profile.init_time}; 48 forecast-hour soundings through FH47 calculated in eight six-hour periods.${runNote}`;
     }
     runSummary.textContent = `${profile.model} · ${profile.station} · initialized ${profile.init_time} · source: ${profile.source}`;
     runSummary.hidden = false;
